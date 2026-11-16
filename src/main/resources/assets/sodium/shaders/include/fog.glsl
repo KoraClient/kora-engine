@@ -16,6 +16,8 @@ vec4 _linearFog(vec4 fragColor, float fragDistance, vec4 fogColor, float fogStar
 #endif
 }
 
+// Kora: linear, as 1.21.11's linear_fog_value is (the fog of 1.21.6 and later; until 1.21.5 vanilla used smoothstep,
+// which upstream kept here and which leaves too little fog near its start).
 float _linearFogValue(float fragDistance, float fogStart, float fogEnd) {
 #ifdef USE_FOG
     if (fragDistance <= fogStart) {
@@ -24,7 +26,7 @@ float _linearFogValue(float fragDistance, float fogStart, float fogEnd) {
         return 1.0;
     }
 
-    return smoothstep(fogStart, fogEnd, fragDistance);
+    return (fragDistance - fogStart) / (fogEnd - fogStart);
 #else
     return 1.0;
 #endif

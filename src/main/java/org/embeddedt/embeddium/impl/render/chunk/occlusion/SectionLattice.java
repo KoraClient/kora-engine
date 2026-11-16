@@ -179,11 +179,15 @@ public final class SectionLattice {
     // answers nothing but frame queries, and copying ints halves the memory traffic of the per-search copy.
     private static final class SnapshotBuffers {
         private final int[][] buffers = new int[2][];
+        // Kora: each slot's last snapshot, returned again while it describes the same array and window.
+        private final VisibilitySnapshot[] snapshots = new VisibilitySnapshot[2];
+        private int lastSlot;
         private int parity;
 
         int[] acquire(int length) {
             int slot = this.parity;
             this.parity ^= 1;
+            this.lastSlot = slot;
 
             int[] buffer = this.buffers[slot];
             if (buffer == null || buffer.length != length) {
@@ -379,8 +383,15 @@ public final class SectionLattice {
             dst[i] = (int) (src[i] >>> FRAME_SHIFT);
         }
 
-        return new VisibilitySnapshot(dst, this.baseX, this.baseY, this.baseZ,
-                this.dimX, this.dimY, this.dimZ);
+        // Kora: the slot's snapshot again when nothing but its array's contents changed (the record holds the array,
+        // so it reads the new stamps), rather than a new record per search.
+        VisibilitySnapshot cached = buffers.snapshots[buffers.lastSlot];
+        if (cached == null || cached.visibleFrames() != dst || cached.baseX() != this.baseX || cached.baseY() != this.baseY
+                || cached.baseZ() != this.baseZ || cached.dimX() != this.dimX || cached.dimY() != this.dimY || cached.dimZ() != this.dimZ) {
+            cached = new VisibilitySnapshot(dst, this.baseX, this.baseY, this.baseZ, this.dimX, this.dimY, this.dimZ);
+            buffers.snapshots[buffers.lastSlot] = cached;
+        }
+        return cached;
     }
 
     /**

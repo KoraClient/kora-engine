@@ -19,18 +19,11 @@ public class GlFence {
     public boolean isCompleted() {
         this.checkDisposed();
 
-        int result;
+        // Kora: a wait with no timeout and no flush, which answers at once, instead of glGetSynci with a memory stack
+        // frame and a buffer per poll (CLAUDE.md decision 3: no glGet* and no allocations per frame).
+        int result = LWJGL.glClientWaitSync(this.id, 0, 0L);
 
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer count = stack.callocInt(1);
-            result = LWJGL.glGetSynci(this.id, GL32.GL_SYNC_STATUS, count);
-
-            if (count.get(0) != 1) {
-                throw new RuntimeException("glGetSync returned more than one value");
-            }
-        }
-
-        return result == GL32.GL_SIGNALED;
+        return result == GL32.GL_ALREADY_SIGNALED || result == GL32.GL_CONDITION_SATISFIED;
     }
 
     public void delete() {

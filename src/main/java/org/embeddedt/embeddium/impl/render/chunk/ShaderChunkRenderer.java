@@ -100,12 +100,24 @@ public abstract class ShaderChunkRenderer implements ChunkRenderer {
         return componentFactories;
     }
 
+    /**
+     * Kora: each pass's program, looked up once. The options a pass's program depends on (the shader components, the
+     * pass, the terrain sampling) don't change for this renderer, and building them (a list and a record) and hashing them
+     * (an iterator over the list) cost allocations on every pass of every frame. Identity map: passes don't change.
+     */
+    private final Map<TerrainRenderPass, GlProgram<ChunkShaderInterface>> programsByPass = new java.util.IdentityHashMap<>();
+
     protected void begin(TerrainRenderPass pass) {
         pass.startDrawing();
 
-        ChunkShaderOptions options = new ChunkShaderOptions(getShaderComponents(), pass, this.renderPassConfiguration.terrainSampling());
+        GlProgram<ChunkShaderInterface> program = this.programsByPass.get(pass);
+        if (program == null && !this.programsByPass.containsKey(pass)) {
+            ChunkShaderOptions options = new ChunkShaderOptions(getShaderComponents(), pass, this.renderPassConfiguration.terrainSampling());
+            program = this.compileProgram(options);
+            this.programsByPass.put(pass, program);
+        }
 
-        this.activeProgram = this.compileProgram(options);
+        this.activeProgram = program;
 
         if (this.activeProgram != null) {
             this.activeProgram.bind();
@@ -129,6 +141,7 @@ public abstract class ShaderChunkRenderer implements ChunkRenderer {
     public void delete(CommandList commandList) {
         this.programs.values().stream().filter(Objects::nonNull)
                 .forEach(GlProgram::delete);
+        this.programsByPass.clear();
         this.renderPassConfiguration.terrainSampling().delete();
     }
 

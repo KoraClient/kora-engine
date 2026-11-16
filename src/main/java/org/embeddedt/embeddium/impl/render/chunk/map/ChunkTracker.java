@@ -156,6 +156,11 @@ public class ChunkTracker implements ClientChunkEventListener {
     }
 
     public static void forEachChunk(LongCollection queue, ChunkEventHandler handler) {
+        // Kora: most frames have no chunk events; an empty queue needs no iterator (CLAUDE.md decision 3).
+        if (queue.isEmpty()) {
+            return;
+        }
+
         var iterator = queue.iterator();
 
         while (iterator.hasNext()) {

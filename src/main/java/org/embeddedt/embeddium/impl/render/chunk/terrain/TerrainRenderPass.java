@@ -84,6 +84,7 @@ public class TerrainRenderPass {
         this.vertexFetchMode = VertexFetchMode.select(vertexType.getLayout());
         this.tessellationKey = new TessellationKey(vertexType.getLayout(), this.vertexFetchMode, primitiveType, useTranslucencySorting);
         this.extraDefines = Map.copyOf(extraDefines);
+        this.debugGroupLabel = name + " terrain pass";
     }
 
     public static TerrainRenderPassBuilder builder() {
@@ -92,6 +93,13 @@ public class TerrainRenderPass {
 
     public String name() {
         return this.name;
+    }
+
+    /** Kora: the debug group's label, built once (the draw used to build it every frame). Not part of equals and hashCode. */
+    private final String debugGroupLabel;
+
+    public String debugGroupLabel() {
+        return this.debugGroupLabel;
     }
 
     public TessellationKey tessellationKey() {

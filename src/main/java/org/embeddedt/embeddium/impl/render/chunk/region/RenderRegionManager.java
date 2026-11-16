@@ -53,24 +53,37 @@ public class RenderRegionManager {
         this.stagingBuffer.flip();
 
         try (CommandList commandList = RenderDevice.INSTANCE.createCommandList()) {
-            Iterator<RenderRegion> it = this.regions.values()
-                    .iterator();
-
-            while (it.hasNext()) {
-                RenderRegion region = it.next();
-                region.update(commandList);
-
-                if (region.isEmpty()) {
-                    region.delete(commandList);
-
-                    it.remove();
-
-                    this.regionIds.clear(region.getId());
-                    this.nextFreeId = Math.min(this.nextFreeId, region.getId());
-                }
+            // Kora: walked without an iterator (fastutil's forEach reads the map's arrays), the regions left empty
+            // removed afterwards, instead of an iterator per update (most frames while the camera moves).
+            this.updateCommandList = commandList;
+            try {
+                this.regions.values().forEach(this.updateRegion);
+            } finally {
+                this.updateCommandList = null;
             }
+
+            for (int i = 0, n = this.emptyRegions.size(); i < n; i++) {
+                RenderRegion region = this.emptyRegions.get(i);
+                region.delete(commandList);
+
+                this.regions.remove(region.regionKey());
+
+                this.regionIds.clear(region.getId());
+                this.nextFreeId = Math.min(this.nextFreeId, region.getId());
+            }
+            this.emptyRegions.clear();
         }
     }
+
+    private final it.unimi.dsi.fastutil.objects.ObjectArrayList<RenderRegion> emptyRegions = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
+    private CommandList updateCommandList;
+    private final java.util.function.Consumer<RenderRegion> updateRegion = region -> {
+        region.update(this.updateCommandList);
+
+        if (region.isEmpty()) {
+            this.emptyRegions.add(region);
+        }
+    };
 
     public void uploadMeshes(CommandList commandList, Collection<ChunkJobResult.Success<? extends ChunkTaskOutput>> results, Runnable graphUpdateTrigger) {
         for (var entry : this.createMeshUploadQueues(results)) {

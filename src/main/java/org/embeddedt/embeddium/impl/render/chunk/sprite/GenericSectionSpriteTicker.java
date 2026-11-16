@@ -46,9 +46,22 @@ public class GenericSectionSpriteTicker<T> implements SectionTicker {
         return "A: " + this.sprites.size();
     }
 
+    // Kora: two sprite sets used in turn: a search fills the one not being ticked, then swaps it in (instead of a new
+    // set per search). The render thread joins a search before submitting the next, so a set is refilled only after
+    // the swap that retired it, never while it's being ticked.
+    private final ReferenceOpenHashSet<T>[] spriteSets = createSpriteSets();
+    private int nextSpriteSet;
+
+    @SuppressWarnings("unchecked")
+    private static <T> ReferenceOpenHashSet<T>[] createSpriteSets() {
+        return new ReferenceOpenHashSet[] { new ReferenceOpenHashSet<T>(), new ReferenceOpenHashSet<T>() };
+    }
+
     @Override
     public void onRenderListUpdated(List<ChunkRenderList> renderLists) {
-        var spriteSet = new ReferenceOpenHashSet<T>(this.sprites.size());
+        var spriteSet = this.spriteSets[this.nextSpriteSet];
+        this.nextSpriteSet ^= 1;
+        spriteSet.clear();
         int search = ++this.searchIndex;
 
         //noinspection ForLoopReplaceableByForEach

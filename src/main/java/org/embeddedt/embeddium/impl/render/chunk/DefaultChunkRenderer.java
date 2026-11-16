@@ -76,6 +76,20 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         return DEFAULT_VIEW;
     }
 
+    // Kora: the batch cache's keys, made once per (face culling, view) instead of per pass per frame. Keys are compared
+    // by value, so a kept key finds the same cached batches a new one would.
+    private final SectionRenderDataStorage.BatchCacheParams[] batchCacheParams = new SectionRenderDataStorage.BatchCacheParams[2];
+
+    private SectionRenderDataStorage.BatchCacheParams batchCacheParams(boolean useBlockFaceCulling, Object view) {
+        int slot = useBlockFaceCulling ? 1 : 0;
+        var params = this.batchCacheParams[slot];
+        if (params == null || params.view() != view) {
+            params = new SectionRenderDataStorage.BatchCacheParams(useBlockFaceCulling, view);
+            this.batchCacheParams[slot] = params;
+        }
+        return params;
+    }
+
     protected final SharedQuadIndexBuffer getSharedIndexBuffer(ChunkPrimitiveType type, CommandList commandList) {
         var buffer = this.sharedIndexBuffers.get(type);
         if (buffer == null) {
@@ -104,7 +118,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         if (this.activeProgram != null) {
             boolean useBlockFaceCulling = this.useBlockFaceCulling();
 
-            GLDebug.pushGroup(770, renderPass.name() + " terrain pass");
+            GLDebug.pushGroup(770, renderPass.debugGroupLabel());
 
             ChunkShaderInterface shader = this.activeProgram.getInterface();
             shader.setProjectionMatrix(matrices.projection());
@@ -112,7 +126,9 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
             var primitiveType = shader.getPrimitiveType();
 
-            Iterator<ChunkRenderList> iterator = renderLists.iterator(renderPass.isReverseOrder());
+            // Kora: the lists walked by index (in the pass's order) rather than through an iterator per pass per frame.
+            boolean reverse = renderPass.isReverseOrder();
+            int listCount = renderLists.getNumRegions();
 
             this.currentRenderPass = renderPass;
 
@@ -136,10 +152,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
             long timestamp = System.nanoTime();
 
             useBlockFaceCulling = useBlockFaceCulling && !renderPass.isSorted();
-            var cacheParams = new SectionRenderDataStorage.BatchCacheParams(useBlockFaceCulling, this.getRenderView());
+            var cacheParams = this.batchCacheParams(useBlockFaceCulling, this.getRenderView());
 
-            while (iterator.hasNext()) {
-                ChunkRenderList renderList = iterator.next();
+            for (int listIndex = 0; listIndex < listCount; listIndex++) {
+                ChunkRenderList renderList = renderLists.get(reverse ? listCount - 1 - listIndex : listIndex);
 
                 var region = renderList.getRegion();
                 var storage = region.getStorage(renderPass);

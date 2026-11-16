@@ -67,6 +67,15 @@ public final class SectionGraph {
         }
     }
 
+    /**
+     * Kora: runs a search task inline, as {@link #submit} does without {@code async}, but without the completed
+     * future it wraps the result in. The caller pairs it with {@link #onSearchJoined()} likewise.
+     */
+    <T> T runInline(Supplier<T> task) {
+        this.inFlight++;
+        return task.get();
+    }
+
     void onSearchJoined() {
         if (this.inFlight <= 0) {
             throw new IllegalStateException("No search in flight");

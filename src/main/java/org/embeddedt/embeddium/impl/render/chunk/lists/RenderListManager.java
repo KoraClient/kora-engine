@@ -121,8 +121,49 @@ public class RenderListManager {
 
         this.lattice.ensureWindowCovers(viewport.getChunkCoord(), searchDistance);
 
-        this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, visitor ->
-                this.lattice.findVisible(visitor, viewport, searchDistance, regionIdsLength, useOcclusionCulling, true, frame));
+        this.searchUseOcclusionCulling = useOcclusionCulling;
+        this.searchLightVector = null;
+        this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, searchDistance);
+    }
+
+    // Kora: the search's parameters, kept in fields for the search task made once below, rather than captured by two
+    // lambdas per search; and two collectors used in turn (see VisibleChunkCollector). Written before a search is
+    // submitted and read by it, which the executor's hand-off orders when it runs on the search thread.
+    private final VisibleChunkCollector[] collectors = { new VisibleChunkCollector(), new VisibleChunkCollector() };
+    private int nextCollector;
+    private VisibleChunkCollector searchVisitor;
+    private Viewport searchViewport;
+    private float searchDistance;
+    private int searchRegionIdsLength;
+    private int searchFrame;
+    private boolean searchUseOcclusionCulling;
+    private @Nullable Vector3fc searchLightVector;
+    private final Supplier<VisibleChunkCollector> searchTask = this::runSearch;
+    // An inline search's result, from submitSearch to finishPreviousGraphUpdate (no future needed).
+    private @Nullable VisibleChunkCollector inlineResult;
+
+    private VisibleChunkCollector runSearch() {
+        var visitor = this.searchVisitor;
+
+        if (this.shadow) {
+            this.lattice.ensureWindowCovers(this.searchViewport.getChunkCoord(), this.searchDistance);
+            this.pendingVisibilitySnapshot = this.lattice.findShadowVisible(visitor, this.searchViewport, this.searchDistance,
+                    this.searchRegionIdsLength, this.searchLightVector, this.searchFrame);
+        } else {
+            this.pendingVisibilitySnapshot = this.lattice.findVisible(visitor, this.searchViewport, this.searchDistance,
+                    this.searchRegionIdsLength, this.searchUseOcclusionCulling, true, this.searchFrame);
+        }
+
+        // Sort the rebuild lists here rather than on the render thread when the result is joined
+        visitor.finishRebuildLists();
+
+        // WARNING: when async, this runs on the search thread.
+        // SectionTicker.onRenderListUpdated() must be safe to call off the render thread.
+        if (this.sectionTicker != null) {
+            this.sectionTicker.onRenderListUpdated(visitor.getSortedRenderLists());
+        }
+
+        return visitor;
     }
 
     /**
@@ -136,39 +177,33 @@ public class RenderListManager {
             throw new IllegalStateException("startShadowGraphUpdate is for the shadow pass; use startGraphUpdate");
         }
 
-        this.submitSearch(frame, regionIdsLength, targetQueueSize, shadowViewport, visitor -> {
-            this.lattice.ensureWindowCovers(shadowViewport.getChunkCoord(), searchDistance);
-            return this.lattice.findShadowVisible(visitor, shadowViewport, searchDistance, regionIdsLength, lightVector, frame);
-        });
+        this.searchUseOcclusionCulling = false;
+        this.searchLightVector = lightVector;
+        this.submitSearch(frame, regionIdsLength, targetQueueSize, shadowViewport, searchDistance);
     }
 
-    private void submitSearch(int frame, int regionIdsLength, int targetQueueSize, Viewport viewport,
-                              Function<VisibleChunkCollector, SectionLattice.VisibilitySnapshot> search) {
-        if (this.currentOcclusionFuture != null) {
+    private void submitSearch(int frame, int regionIdsLength, int targetQueueSize, Viewport viewport, float searchDistance) {
+        if (this.currentOcclusionFuture != null || this.inlineResult != null) {
             throw new IllegalStateException("Occlusion work in progress while trying to submit next task");
         }
 
-        var visitor = new VisibleChunkCollector(this.lattice, frame, regionIdsLength, targetQueueSize, viewport.getBlockCoord());
+        // The other collector's results are the ones installed now, so this one's can be reset.
+        var visitor = this.collectors[this.nextCollector];
+        this.nextCollector ^= 1;
+        visitor.reset(this.lattice, frame, regionIdsLength, targetQueueSize, viewport.getBlockCoord());
 
-        Supplier<VisibleChunkCollector> occlusionTask = () -> {
-            this.pendingVisibilitySnapshot = search.apply(visitor);
-
-            // Sort the rebuild lists here rather than on the render thread when the result is joined
-            visitor.finishRebuildLists();
-
-            // WARNING: when async, this runs on the search thread.
-            // SectionTicker.onRenderListUpdated() must be safe to call off the render thread.
-            if (this.sectionTicker != null) {
-                this.sectionTicker.onRenderListUpdated(visitor.getSortedRenderLists());
-            }
-
-            return visitor;
-        };
+        this.searchVisitor = visitor;
+        this.searchViewport = viewport;
+        this.searchDistance = searchDistance;
+        this.searchRegionIdsLength = regionIdsLength;
+        this.searchFrame = frame;
 
         this.pendingLastUpdatedFrame = frame;
-        this.currentOcclusionFuture = this.graph.submit(occlusionTask, this.async);
 
-        if (!this.async) {
+        if (this.async) {
+            this.currentOcclusionFuture = this.graph.submit(this.searchTask, true);
+        } else {
+            this.inlineResult = this.graph.runInline(this.searchTask);
             this.finishPreviousGraphUpdate();
         }
 
@@ -176,9 +211,16 @@ public class RenderListManager {
     }
 
     public void finishPreviousGraphUpdate() {
-        if (currentOcclusionFuture != null) {
-            VisibleChunkCollector visitor = currentOcclusionFuture.join();
+        VisibleChunkCollector visitor = null;
 
+        if (this.inlineResult != null) {
+            visitor = this.inlineResult;
+            this.inlineResult = null;
+        } else if (currentOcclusionFuture != null) {
+            visitor = currentOcclusionFuture.join();
+        }
+
+        if (visitor != null) {
             this.renderLists = visitor.createRenderLists();
             this.rebuildLists = visitor.getRebuildLists();
 

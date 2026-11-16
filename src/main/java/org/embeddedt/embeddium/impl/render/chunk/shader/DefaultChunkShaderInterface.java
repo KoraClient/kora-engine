@@ -38,6 +38,9 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
 
     private GlPrimitiveType primitiveType;
 
+    // Kora: the section ages' upload buffer, kept (render thread only; the program lives as long as the renderer).
+    private FloatBuffer sectionAges;
+
     public DefaultChunkShaderInterface(ShaderBindingContext context, ChunkShaderOptions options, ChunkShaderEnvironment environment) {
         this.uniformModelViewMatrix = context.bindUniform("u_ModelViewMatrix", GlUniformMatrix4f::new);
         this.uniformProjectionMatrix = context.bindUniform("u_ProjectionMatrix", GlUniformMatrix4f::new);
@@ -106,15 +109,23 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
         var uniform = this.uniformChunkAges;
 
         if (uniform != null) {
-            try (MemoryStack stack = LWJGL.stackPush()) {
-                FloatBuffer buf = stack.callocFloat(loadTimes.length);
-                long ptr = LWJGL.memAddress(buf);
-                for (long loadTime : loadTimes) {
-                    LWJGL.memPutFloat(ptr, (float) Math.min(MAX_CHUNK_AGE, (timestamp - loadTime) / (1000000L)));
-                    ptr += 4;
+            // Kora: one native buffer kept for the program, instead of a memory stack frame and a new FloatBuffer per
+            // region and pass (CLAUDE.md decision 3).
+            FloatBuffer buf = this.sectionAges;
+            if (buf == null || buf.capacity() < loadTimes.length) {
+                if (buf != null) {
+                    org.lwjgl.system.MemoryUtil.memFree(buf);
                 }
-                uniform.set(buf);
+                buf = this.sectionAges = org.lwjgl.system.MemoryUtil.memAllocFloat(loadTimes.length);
             }
+            buf.clear();
+            buf.limit(loadTimes.length);
+            long ptr = LWJGL.memAddress(buf);
+            for (long loadTime : loadTimes) {
+                LWJGL.memPutFloat(ptr, (float) Math.min(MAX_CHUNK_AGE, (timestamp - loadTime) / (1000000L)));
+                ptr += 4;
+            }
+            uniform.set(buf);
         }
     }
 }

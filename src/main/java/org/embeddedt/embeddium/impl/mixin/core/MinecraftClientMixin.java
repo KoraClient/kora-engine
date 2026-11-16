@@ -8,8 +8,7 @@ import org.embeddedt.embeddium.impl.util.ProfilerUtil;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(Minecraft.class)
 public class MinecraftClientMixin {
@@ -19,19 +18,24 @@ public class MinecraftClientMixin {
     /**
      * We run this at the beginning of the frame (except for the first frame) to give the previous frame plenty of time
      * to render on the GPU. This allows us to stall on ClientWaitSync for less time.
+     * <p>
+     * Kora: argument injectors on runTick's parameter (handed back unchanged), not @Injects, which allocated a
+     * CallbackInfo at the start and the end of every frame (CLAUDE.md decision 5).
      */
-    @Inject(method = "runTick", at = @At("HEAD"))
-    private void preRender(boolean tick, CallbackInfo ci) {
+    @ModifyVariable(method = "runTick", at = @At("HEAD"), argsOnly = true)
+    private boolean preRender(boolean tick) {
         ProfilerFiller profiler = ProfilerUtil.get();
         profiler.push("wait_for_gpu");
 
         this.celeritas$renderAheadManager.startFrame(Celeritas.options().advanced.cpuRenderAheadLimit);
 
         profiler.pop();
+        return tick;
     }
 
-    @Inject(method = "runTick", at = @At("RETURN"))
-    private void postRender(boolean tick, CallbackInfo ci) {
+    @ModifyVariable(method = "runTick", at = @At("RETURN"), argsOnly = true)
+    private boolean postRender(boolean tick) {
         this.celeritas$renderAheadManager.endFrame();
+        return tick;
     }
 }

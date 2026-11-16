@@ -154,9 +154,17 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         return Minecraft.getInstance().options.getEffectiveRenderDistance();
     }
 
+    // Kora: the copies the chunk renderer draws with, refilled for each layer (nothing keeps them past the draw call)
+    // instead of a record and two matrices allocated per layer per frame.
+    private final Matrix4f chunkRenderProjection = new Matrix4f();
+    private final Matrix4f chunkRenderModelView = new Matrix4f();
+    private final ChunkRenderMatrices chunkRenderMatrices = new ChunkRenderMatrices(this.chunkRenderProjection, this.chunkRenderModelView);
+
     @Override
     protected ChunkRenderMatrices createChunkRenderMatrices() {
-        return new ChunkRenderMatrices(new Matrix4f(currentChunkRenderProjection), new Matrix4f(currentChunkRenderPose));
+        this.chunkRenderProjection.set(currentChunkRenderProjection);
+        this.chunkRenderModelView.set(currentChunkRenderPose);
+        return this.chunkRenderMatrices;
     }
 
     private ChunkVertexType chooseVertexType() {
@@ -176,7 +184,11 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
     @Override
     public int renderBlockEntities(BlockEntityRenderContext blockEntityRenderContext) {
         this.blockEntityRequestedOutline = false;
-        return super.renderBlockEntities(blockEntityRenderContext);
+        // Kora: the culled ones only. On 1.21.11 vanilla's extractVisibleBlockEntities, which runs first, already
+        // extracts every globally rendered block entity from the level's own set (ClientLevel.onBlockEntityAdded fills
+        // it, whatever compiles the sections); extracting the engine's global list as well gave beacons, end gateways
+        // and structure blocks two render states each.
+        return this.renderCulledBlockEntities(blockEntityRenderContext);
     }
 
     @Override
@@ -185,7 +197,9 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         var viewport = this.currentViewport;
         var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
 
-        for (var blockEntity : list) {
+        // Kora: by index (the lists are List.copyOf's, random access), without an iterator per section per frame.
+        for (int i = 0, n = list.size(); i < n; i++) {
+            var blockEntity = list.get(i);
             if (blockEntityFilter != null && !blockEntityFilter.test(blockEntity)) {
                 continue;
             }
@@ -262,16 +276,40 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         this.currentViewport = viewport;
     }
 
-    public record BlockEntityRenderContext(
-            PoseStack pose,
-            net.minecraft.client.renderer.state.LevelRenderState renderState,
-            double x,
-            double y,
-            double z,
-            Long2ObjectMap<SortedSet<BlockDestructionProgress>> blockBreakingProgressions,
-            float tickDelta,
-            @Nullable Predicate<BlockEntity> blockEntityFilter
-    ) {
+    /**
+     * What one frame's block-entity extraction needs. Kora: a holder refilled every frame (upstream: a record allocated
+     * per frame; CLAUDE.md decision 3), with the record's accessor names.
+     */
+    public static final class BlockEntityRenderContext {
+        private PoseStack pose;
+        private net.minecraft.client.renderer.state.LevelRenderState renderState;
+        private double x, y, z;
+        private Long2ObjectMap<SortedSet<BlockDestructionProgress>> blockBreakingProgressions;
+        private float tickDelta;
+        private @Nullable Predicate<BlockEntity> blockEntityFilter;
 
+        public BlockEntityRenderContext set(PoseStack pose, net.minecraft.client.renderer.state.LevelRenderState renderState,
+                                            double x, double y, double z,
+                                            Long2ObjectMap<SortedSet<BlockDestructionProgress>> blockBreakingProgressions,
+                                            float tickDelta, @Nullable Predicate<BlockEntity> blockEntityFilter) {
+            this.pose = pose;
+            this.renderState = renderState;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.blockBreakingProgressions = blockBreakingProgressions;
+            this.tickDelta = tickDelta;
+            this.blockEntityFilter = blockEntityFilter;
+            return this;
+        }
+
+        public PoseStack pose() { return this.pose; }
+        public net.minecraft.client.renderer.state.LevelRenderState renderState() { return this.renderState; }
+        public double x() { return this.x; }
+        public double y() { return this.y; }
+        public double z() { return this.z; }
+        public Long2ObjectMap<SortedSet<BlockDestructionProgress>> blockBreakingProgressions() { return this.blockBreakingProgressions; }
+        public float tickDelta() { return this.tickDelta; }
+        public @Nullable Predicate<BlockEntity> blockEntityFilter() { return this.blockEntityFilter; }
     }
 }

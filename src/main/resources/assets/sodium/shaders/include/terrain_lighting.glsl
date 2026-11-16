@@ -3,8 +3,11 @@
 #ifndef CELERITAS_NO_LIGHTMAP
 uniform sampler2D u_LightTex; // The light map texture sampler
 
+// Kora: as 1.21.11's minecraft_sample_lightmap, half a texel up before the clamp (the light coordinates are vanilla's,
+// 0 to 240 in steps of 16): without it, every light level but 0 read between two texels of the lightmap, half a level
+// darker (most visible where the lightmap's curve is steep: under water, by torches).
 vec4 _sample_lightmap(sampler2D lightMap, ivec2 uv) {
-    return texture(lightMap, clamp(uv / 256.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)));
+    return texture(lightMap, clamp((uv / 256.0) + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0)));
 }
 #endif
 

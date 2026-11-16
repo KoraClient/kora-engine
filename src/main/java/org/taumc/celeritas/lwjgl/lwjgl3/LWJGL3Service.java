@@ -32,8 +32,26 @@ public record LWJGL3Service(
     // ===================== CAPABILITIES =====================
 
 
+    /**
+     * Kora: -Dkora.engine.gl=3.3 makes the engine see an OpenGL 3.3 driver with none of the 4.x features as extensions,
+     * so it takes its 3.3 paths (CLAUDE.md decision 13: the fallback, checked with Kora's -Dkora.gl.context=3.3).
+     */
+    public static final boolean FORCE_GL33 = "3.3".equals(System.getProperty("kora.engine.gl"));
+
+    /** The extensions a minimal OpenGL 3.3 driver lacks: those that became core in 4.x, and the debug outputs. */
+    private static boolean isBeyondGL33(GLExtension extension) {
+        return switch (extension) {
+            case ARB_buffer_storage, ARB_multi_draw_indirect, ARB_direct_state_access, ARB_shader_storage_buffer_object,
+                 ARB_base_instance, ARB_texture_storage, KHR_debug, ARB_debug_output, AMD_debug_output -> true;
+            default -> false;
+        };
+    }
+
     @Override
     public boolean isOpenGLVersionSupported(int major, int minor) {
+        if (FORCE_GL33 && major * 10 + minor > 33) {
+            return false;
+        }
         GLCapabilities caps = GL.getCapabilities();
         return switch (major * 10 + minor) {
             case 11 -> caps.OpenGL11;
@@ -60,6 +78,9 @@ public record LWJGL3Service(
 
     @Override
     public boolean isExtensionSupported(GLExtension extension) {
+        if (FORCE_GL33 && isBeyondGL33(extension)) {
+            return false;
+        }
         GLCapabilities caps = GL.getCapabilities();
         return switch (extension) {
             case ARB_buffer_storage -> caps.GL_ARB_buffer_storage;

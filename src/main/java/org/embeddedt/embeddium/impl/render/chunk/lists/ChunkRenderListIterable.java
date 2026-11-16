@@ -9,6 +9,9 @@ public interface ChunkRenderListIterable {
 
     int getNumRegions();
 
+    /** Kora: the list at an index (0 to getNumRegions() - 1), for walks that shouldn't allocate an iterator. */
+    ChunkRenderList get(int index);
+
     default Iterator<ChunkRenderList> iterator() {
         return this.iterator(false);
     }

@@ -74,11 +74,56 @@ The commits after the import hold every change; in short:
   shading) with Celeritas's light cache, into Celeritas's buffers; vanilla's models keep Celeritas's own path. Upstream's
   1.21.11 code targeted the API before its 1.21.5 rework.
 - **Stepping aside** (`util/KoraEngineSwitch`): with Sodium or VulkanMod installed, or `-Dkora.engine=false`, no mixin
-  applies and nothing initializes.
+  applies and nothing initializes. With Sodium, Fabric Loader doesn't load this jar at all: Sodium declares that it
+  breaks `embeddium` (this module's mod id), and Kora nests it as an optional jar. So Kora's own code never loads a class
+  from here (`compat/Compat.kt` decides from Fabric's mod list).
 - **The access widener** keeps the 82 of its 153 entries that exist on 1.21.11 (upstream shares one file between all
-  its Fabric targets, 1.16 to 1.21.1).
+  its Fabric targets, 1.16 to 1.21.1), plus the particle's position (for the particle culling below).
+- **Looks like 1.21.11's vanilla** (found by Phase 1's frozen shots against vanilla):
+  - the terrain fog is linear between its start and end, as 1.21.11's `linear_fog_value` is; upstream kept the
+    `smoothstep` of vanilla's fog before 1.21.6, which left too little fog near its start (under water most of all);
+  - upstream's colour correction that makes a quad's colours vary bilinearly is off (`CELERITAS_BILINEAR_QUAD_COLOR`,
+    not defined): vanilla's smooth lighting varies across a quad's two triangles;
+  - globally rendered block entities (beacons, end gateways, structure blocks) are extracted once: vanilla's own
+    extraction already takes them from the level's set, so the engine extracts only its culled list.
+- **Fixed for 1.21.11:** the block atlas's texture is looked up by its location (`TextureAtlas.LOCATION_BLOCKS`), not
+  by 26.1's atlas id, which registered an empty texture; the section buffer pool's mixin is gone (1.21.11's pool is an
+  `ArrayDeque`, which takes no buffers, where 26.1's `ArrayBlockingQueue` refused a capacity of zero).
+- **Celeritas's non-terrain work on 1.21.11** (Phase 1's non-terrain step; each package can be turned off in
+  `config/embeddium-mixins.properties`, which the bench's `kora-terrain` reference does): particles rotated in scalars
+  and written a vertex at a time, with one rotation reused on the render thread, and skipped in hidden sections; text
+  written a vertex at a time; model parts posed without a quaternion per part; the buffer builder's `addVertex` with a
+  matrix and both `putBulkData` forms (1.21.11's, where 26.1 has NeoForge's `putBakedQuad`) without vectors or arrays
+  per quad, keeping JOML's arithmetic order so the output is the same to the bit; entities culled by hidden sections;
+  geometric buffer growth; biome colours without a method reference per lookup. Where upstream wraps a call with
+  MixinExtras' `@WrapOperation` on a per-frame path (particles, entity culling), a value injector reading the local does
+  the same without the `Operation`, which boxes its arguments into an array per call; entity culling applies to the
+  entity's own box and leaves the two leash tests vanilla's. The scratch rotations fall back to a new one off the render
+  thread (model baking poses parts on worker threads).
+- **No allocations per frame** (CLAUDE.md decision 3; Phase 1's allocation probe, measured with JFR's allocation
+  samples filtered to the engine's frames, `tools/bench/JfrTop.java --stacks`: the engine's own code allocated 5.2 KB
+  per frame on a still vista and 16.6 KB flying before, nothing after; what remains under its frames is vanilla's code
+  it calls, chunk data copied to mesh new sections and vanilla's block-entity render states):
+  - per frame: the camera state, the chunk matrices and camera, the block-entity context and pose stack are refilled
+    instead of allocated; three viewports are handed out in turn (a frame's searches finish before the next frame
+    starts its own); one empty `ChunkSectionsToRender` serves until the atlas changes; the chunk event handlers, the
+    tree-sort trigger and the region update are made once; the render lists, the culled block entities (and each
+    section's list of them) and the sections to sort are walked by index; the block-entity extraction hook and the
+    frame's start and end (the render-ahead fences) are variable injectors, not `@Inject`s;
+  - per draw: uniforms are uploaded from native memory kept for the purpose (no memory stack frame and `FloatBuffer`
+    per upload); a pass's program is looked up once (no options record and list per pass); the batch cache's keys are
+    kept; the debug group's label is built once (it was built every frame, debug output on or off); the terrain's
+    targets are bound as Blaze3D's `createRenderPass` binds them, through the encoder (`celeritas$beginTarget`), without
+    the `RenderPass` object and its two hash maps per pass;
+  - per search (most frames while the camera moves): two collectors are used in turn, each keeping its render lists,
+    rebuild queues, candidate arrays and results (`ChunkRebuildLists` holds the overflow counts as an `int[]`); an
+    inline search runs without a future or capturing lambdas; the sprite ticker fills one of two sets; the visibility
+    snapshot's record is kept with its recycled array;
+  - fences are polled with `glClientWaitSync(…, 0, 0)` instead of `glGetSynci` (no `glGet*` per frame).
+- **OpenGL paths** (CLAUDE.md decision 13): `-Dkora.engine.gl=3.3` makes the engine's capability checks
+  (`LWJGL3Service`) see an OpenGL 3.3 driver with none of the 4.x features as extensions, so it takes its 3.3 paths
+  (the fallback staging buffer instead of persistent mapped buffers, and so on); Kora's `-Dkora.gl.context=3.3` asks for
+  vanilla's 3.3 context to go with it. Without them, Kora asks for the newest context (4.6 down to 3.3) and the engine
+  uses what the driver has.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
-  decision 6; Celeritas's options are its config file), the NeoForge geometry event, and upstream's 26.1-only
-  non-terrain work (allocation-free particles, text, model parts and baked quads in immediate mode, entity culling by
-  visible sections, geometric buffer growth, biome colour lookups), which Phase 1's non-terrain step brings back on
-  1.21.11.
+  decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

@@ -313,18 +313,21 @@ public abstract class RenderSectionManager {
         if (!this.hasTranslucencySortedSections()) {
             return;
         }
-        for (Iterator<ChunkRenderList> it = renderListManager.getRenderLists().iterator(); it.hasNext(); ) {
-            ChunkRenderList entry = it.next();
+        // Kora: by index, without the iterators this allocated every frame (one for the lists, one per region).
+        var renderLists = renderListManager.getRenderLists();
+        for (int listIndex = 0, listCount = renderLists.getNumRegions(); listIndex < listCount; listIndex++) {
+            ChunkRenderList entry = renderLists.get(listIndex);
             var region = entry.getRegion();
             if (!region.hasSectionsInPass(translucentPass)) {
                 continue;
             }
-            ByteIterator sectionIterator = entry.sectionsNeedingDynamicSortIterator();
-            if (sectionIterator == null) {
+            int sortCount = entry.getSectionsNeedingDynamicSortCount();
+            if (sortCount == 0) {
                 continue;
             }
-            while (sectionIterator.hasNext()) {
-                var section = region.getSection(sectionIterator.nextByteAsInt());
+            byte[] sortSections = entry.getSectionsNeedingDynamicSort();
+            for (int sortIndex = 0; sortIndex < sortCount; sortIndex++) {
+                var section = region.getSection(sortSections[sortIndex] & 0xFF);
 
                 // tree-sorted sections are retriggered by scheduleTreeSortedUpdates() instead
                 if (section == null || section.getSortMode() != RenderSection.SortMode.DYNAMIC) {
@@ -376,12 +379,15 @@ public abstract class RenderSectionManager {
         this.cutPlaneIndex.query(
                 this.previousCameraPosition.x, this.previousCameraPosition.y, this.previousCameraPosition.z,
                 this.cameraPosition.x, this.cameraPosition.y, this.cameraPosition.z,
-                section -> {
-                    this.treeTriggersThisSecond++;
-                    this.scheduleTreeSort(section);
-                }
+                this.treeSortTrigger
         );
     }
+
+    // Kora: made once (the lambda captured this, so it was a new object every frame the camera moved).
+    private final java.util.function.Consumer<RenderSection> treeSortTrigger = section -> {
+        this.treeTriggersThisSecond++;
+        this.scheduleTreeSort(section);
+    };
 
     private void scheduleTreeSort(RenderSection section) {
         ChunkUpdateType update = ChunkUpdateType.getPromotionUpdateType(section.getPendingUpdate(),
@@ -443,7 +449,8 @@ public abstract class RenderSectionManager {
     public abstract FogService getFogService();
 
     private boolean hasTranslucencySortedSections() {
-        return this.getCurrentRenderListManager().getRenderLists().getPasses().stream().anyMatch(TerrainRenderPass::isSorted);
+        // Kora: noted when the lists' passes are collected, instead of a stream over them every frame.
+        return this.getCurrentRenderListManager().getRenderLists().hasSortedPass();
     }
 
     protected abstract boolean isSectionVisuallyEmpty(int x, int y, int z);
@@ -791,8 +798,13 @@ public abstract class RenderSectionManager {
         return new ArrayList<>(map.values());
     }
 
+    // Kora: one list refilled per call (every frame, most often with nothing), instead of a new one; its callers use it
+    // before the next call.
+    private final ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> chunkBuildResults = new ArrayList<>();
+
     private ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> collectChunkBuildResults() {
-        ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> results = new ArrayList<>();
+        ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> results = this.chunkBuildResults;
+        results.clear();
         ChunkJobResult<? extends ChunkTaskOutput> result;
 
         while ((result = this.buildResults.poll()) != null) {

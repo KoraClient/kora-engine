@@ -19,7 +19,7 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.data.AtlasIds;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.phys.Vec3;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
@@ -60,6 +60,18 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
     private LevelRenderState levelRenderState;
     @Unique
     private CeleritasWorldRenderer celeritas$renderer;
+
+    // Kora: per-frame holders, refilled each frame instead of allocated (CLAUDE.md decision 3).
+    @Unique
+    private final SimpleWorldRenderer.CameraState celeritas$cameraState = new SimpleWorldRenderer.CameraState();
+    @Unique
+    private final Matrix4f celeritas$chunkRenderPose = new Matrix4f();
+    @Unique
+    private ChunkSectionsToRender celeritas$emptySections;
+    @Unique
+    private final PoseStack celeritas$blockEntityPose = new PoseStack();
+    @Unique
+    private final CeleritasWorldRenderer.BlockEntityRenderContext celeritas$blockEntityContext = new CeleritasWorldRenderer.BlockEntityRenderContext();
 
     @Inject(method = "<init>", at = @At("RETURN"))
     private void initializeRenderer(CallbackInfo ci) {
@@ -149,7 +161,8 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         float yaw = camera.yRot();
         float fogDistance = FogHelper.INSTANCE.getFogCutoff();
 
-        var cameraState = new SimpleWorldRenderer.CameraState(
+        // Kora: one holder, refilled every frame.
+        var cameraState = this.celeritas$cameraState.set(
                 pos.x, pos.y, pos.z,
                 pitch, yaw, fogDistance
         );
@@ -169,9 +182,19 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
      */
     @Overwrite
     private ChunkSectionsToRender prepareChunkRenders(Matrix4fc matrix, double cameraX, double cameraY, double cameraZ) {
-        var blocksAtlas = this.minecraft.getTextureManager().getTexture(AtlasIds.BLOCKS).getTextureView();
-        celeritas$renderer.setCurrentChunkRenderPose(new Matrix4f(matrix));
-        return new ChunkSectionsToRender(blocksAtlas, new EnumMap<>(ChunkSectionLayer.class), 0, new GpuBufferSlice[0]);
+        // Kora: one matrix refilled every frame (the renderer copies what it keeps).
+        celeritas$renderer.setCurrentChunkRenderPose(this.celeritas$chunkRenderPose.set(matrix));
+        // Kora: vanilla only calls renderGroup on the result, which the engine redirects, so one empty instance serves
+        // every frame until the block atlas's texture changes (a resource reload). 1.21.11's texture manager knows the
+        // atlas by its texture's location (26.1: by its atlas id; AtlasIds.BLOCKS here registered an empty texture and
+        // logged "Missing resource minecraft:blocks").
+        var blocksAtlas = this.minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+        var sections = this.celeritas$emptySections;
+        if (sections == null || sections.textureView() != blocksAtlas) {
+            sections = new ChunkSectionsToRender(blocksAtlas, new EnumMap<>(ChunkSectionLayer.class), 0, new GpuBufferSlice[0]);
+            this.celeritas$emptySections = sections;
+        }
+        return sections;
     }
 
     // Kora: on Fabric the main pass's lambda keeps its intermediary name (lambda$addMainPass$0 on 26.1's Mojang names).
@@ -189,12 +212,14 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         }
     }
 
-    // Kora: vanilla 1.21.11's extraction takes no frustum and has no block-entity outlines (NeoForge adds both).
-    @Inject(method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/LevelRenderState;)V", at = @At("RETURN"))
-    private void extractCeleritasBlockEntities(Camera camera, float partialTick, LevelRenderState renderState, CallbackInfo ci) {
+    // Kora: vanilla 1.21.11's extraction takes no frustum and has no block-entity outlines (NeoForge adds both). It runs
+    // every frame, so a variable injector at its end (it has one return) rather than an @Inject, which allocates a
+    // CallbackInfo per call, and one context and pose stack refilled per frame.
+    @ModifyVariable(method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/LevelRenderState;)V", at = @At("TAIL"), argsOnly = true)
+    private LevelRenderState extractCeleritasBlockEntities(LevelRenderState renderState, @Local(argsOnly = true) Camera camera, @Local(argsOnly = true) float partialTick) {
         var cameraPos = camera.position();
-        celeritas$renderer.renderBlockEntities(new CeleritasWorldRenderer.BlockEntityRenderContext(
-                new PoseStack(),
+        celeritas$renderer.renderBlockEntities(this.celeritas$blockEntityContext.set(
+                this.celeritas$blockEntityPose,
                 renderState,
                 cameraPos.x,
                 cameraPos.y,
@@ -203,6 +228,7 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
                 partialTick,
                 null
         ));
+        return renderState;
     }
 
     @Override

@@ -28,9 +28,64 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     protected WORLD world;
     protected int renderDistance;
 
-    public record CameraState(double x, double y, double z, double pitch, double yaw, float fogDistance) {}
+    /**
+     * The camera as the terrain pass sees it. Kora: a holder the caller refills every frame and the renderer copies,
+     * rather than a record allocated per frame (CLAUDE.md decision 3: no allocations per frame). Equal as the record was.
+     */
+    public static final class CameraState {
+        private double x, y, z, pitch, yaw;
+        private float fogDistance;
 
-    protected CameraState lastCameraState;
+        public CameraState() {
+        }
+
+        public CameraState(double x, double y, double z, double pitch, double yaw, float fogDistance) {
+            this.set(x, y, z, pitch, yaw, fogDistance);
+        }
+
+        public CameraState set(double x, double y, double z, double pitch, double yaw, float fogDistance) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.pitch = pitch;
+            this.yaw = yaw;
+            this.fogDistance = fogDistance;
+            return this;
+        }
+
+        public CameraState set(CameraState other) {
+            return this.set(other.x, other.y, other.z, other.pitch, other.yaw, other.fogDistance);
+        }
+
+        public double x() { return this.x; }
+        public double y() { return this.y; }
+        public double z() { return this.z; }
+        public double pitch() { return this.pitch; }
+        public double yaw() { return this.yaw; }
+        public float fogDistance() { return this.fogDistance; }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof CameraState that
+                    && Double.compare(this.x, that.x) == 0 && Double.compare(this.y, that.y) == 0 && Double.compare(this.z, that.z) == 0
+                    && Double.compare(this.pitch, that.pitch) == 0 && Double.compare(this.yaw, that.yaw) == 0
+                    && Float.compare(this.fogDistance, that.fogDistance) == 0;
+        }
+
+        @Override
+        public int hashCode() {
+            int hash = Double.hashCode(this.x);
+            hash = 31 * hash + Double.hashCode(this.y);
+            hash = 31 * hash + Double.hashCode(this.z);
+            hash = 31 * hash + Double.hashCode(this.pitch);
+            hash = 31 * hash + Double.hashCode(this.yaw);
+            return 31 * hash + Float.hashCode(this.fogDistance);
+        }
+    }
+
+    // Kora: the renderer's own copy of the last camera (the caller's holder changes every frame).
+    protected final CameraState lastCameraState = new CameraState();
+    protected boolean hasLastCameraState;
 
     protected Viewport currentViewport;
 
@@ -182,11 +237,12 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
     // Steps common to both passes: camera-change detection, async task draining and chunk build scheduling.
     private void prepareFrame(Viewport viewport, CameraState cameraState, boolean updateChunksImmediately) {
-        boolean dirty = this.lastCameraState == null || !this.lastCameraState.equals(cameraState);
+        boolean dirty = !this.hasLastCameraState || !this.lastCameraState.equals(cameraState);
 
         if (dirty) {
             this.renderSectionManager.markGraphDirty();
-            this.lastCameraState = cameraState;
+            this.lastCameraState.set(cameraState);
+            this.hasLastCameraState = true;
         }
 
         this.currentViewport = viewport;
@@ -198,8 +254,13 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
     private void processChunkEvents() {
         var tracker = ChunkTrackerHolder.get(this.world);
-        tracker.forEachEvent(this.renderSectionManager::onChunkAdded, this.renderSectionManager::onChunkRemoved);
+        tracker.forEachEvent(this.chunkAddedHandler, this.chunkRemovedHandler);
     }
+
+    // Kora: made once; a bound method reference (this.renderSectionManager::onChunkAdded) is a new object each frame.
+    // They read the field when called, so they follow the section manager across reloads.
+    private final ChunkTracker.ChunkEventHandler chunkAddedHandler = (x, z) -> this.renderSectionManager.onChunkAdded(x, z);
+    private final ChunkTracker.ChunkEventHandler chunkRemovedHandler = (x, z) -> this.renderSectionManager.onChunkRemoved(x, z);
 
     protected abstract ChunkRenderMatrices createChunkRenderMatrices();
 
@@ -217,12 +278,22 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
         if (passes != null && !passes.isEmpty()) {
             var occlusionCamera = this.getLastViewport().getTransform();
-            var realCamera = new CameraTransform(x, y, z);
-            for (var pass : passes) {
-                this.renderSectionManager.renderLayer(matrices, pass, occlusionCamera, realCamera);
+            // Kora: one camera refilled per layer, and the passes walked by index when they're a list, so drawing a
+            // layer allocates nothing (renderLayer keeps neither past the call).
+            var realCamera = this.drawCamera.set(x, y, z);
+            if (passes instanceof List<TerrainRenderPass> list && passes instanceof RandomAccess) {
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    this.renderSectionManager.renderLayer(matrices, list.get(i), occlusionCamera, realCamera);
+                }
+            } else {
+                for (var pass : passes) {
+                    this.renderSectionManager.renderLayer(matrices, pass, occlusionCamera, realCamera);
+                }
             }
         }
     }
+
+    private final CameraTransform drawCamera = new CameraTransform(0.0, 0.0, 0.0);
 
     public void reload() {
         if (this.world == null) {
@@ -263,23 +334,24 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
     protected abstract void renderBlockEntityList(List<BLOCKENTITY> list, BLOCKENTITY_RENDER_CONTEXT context);
 
-    private int renderCulledBlockEntities(BLOCKENTITY_RENDER_CONTEXT renderContext) {
+    protected int renderCulledBlockEntities(BLOCKENTITY_RENDER_CONTEXT renderContext) {
         int count = 0;
         SortedRenderLists renderLists = this.renderSectionManager.getRenderLists();
-        Iterator<ChunkRenderList> renderListIterator = renderLists.iterator();
 
-        while (renderListIterator.hasNext()) {
-            var renderList = renderListIterator.next();
+        // Kora: by index, without the iterators upstream allocated every frame (one for the lists, one per region).
+        for (int listIndex = 0, listCount = renderLists.getNumRegions(); listIndex < listCount; listIndex++) {
+            var renderList = renderLists.get(listIndex);
+            int sectionCount = renderList.getSectionsWithEntitiesCount();
 
-            var renderRegion = renderList.getRegion();
-            var renderSectionIterator = renderList.sectionsWithEntitiesIterator();
-
-            if (renderSectionIterator == null) {
+            if (sectionCount == 0) {
                 continue;
             }
 
-            while (renderSectionIterator.hasNext()) {
-                var renderSectionId = renderSectionIterator.nextByteAsInt();
+            var renderRegion = renderList.getRegion();
+            byte[] sectionIds = renderList.getSectionsWithEntities();
+
+            for (int sectionIndex = 0; sectionIndex < sectionCount; sectionIndex++) {
+                var renderSectionId = sectionIds[sectionIndex] & 0xFF;
                 var renderSection = renderRegion.getSection(renderSectionId);
 
                 if (renderSection == null) {

@@ -7,16 +7,23 @@ public final class CameraTransform {
     // ensuring the camera position would be the same if we did cameraPos + 0 - 0 as if we did cameraPos + 128 - 128.
     private static final float PRECISION_MODIFIER = RenderRegion.REGION_WIDTH * 16; // 16 blocks per section
 
+    // Kora: the fields can be refilled (set), so the renderer can keep one transform per use instead of allocating one
+    // per frame; a transform handed to anything that keeps it (a viewport, a search) is never refilled while in use.
+
     // The integer component of the translation vector
-    public final int intX, intY, intZ;
+    public int intX, intY, intZ;
 
     // The fractional component of the translation vector
-    public final float fracX, fracY, fracZ;
+    public float fracX, fracY, fracZ;
 
     // The original transform.
-    public final double x, y, z;
+    public double x, y, z;
 
     public CameraTransform(double x, double y, double z) {
+        this.set(x, y, z);
+    }
+
+    public CameraTransform set(double x, double y, double z) {
         this.intX = integral(x);
         this.intY = integral(y);
         this.intZ = integral(z);
@@ -28,6 +35,7 @@ public final class CameraTransform {
         this.x = x;
         this.y = y;
         this.z = z;
+        return this;
     }
 
     private static int integral(double value) {

@@ -3,10 +3,16 @@ package org.embeddedt.embeddium.impl.render.viewport.frustum;
 import org.joml.FrustumIntersection;
 
 public final class SimpleFrustum implements Frustum {
-    private final FrustumIntersection frustum;
+    // Kora: refillable (set), for the viewports FrustumMixin hands out in turn.
+    private FrustumIntersection frustum;
 
     public SimpleFrustum(FrustumIntersection frustumIntersection) {
         this.frustum = frustumIntersection;
+    }
+
+    public SimpleFrustum set(FrustumIntersection frustumIntersection) {
+        this.frustum = frustumIntersection;
+        return this;
     }
 
     @Override

@@ -15,11 +15,10 @@ public class GlUniformMatrix4f extends GlUniform<Matrix4fc>  {
 
     @Override
     public void set(Matrix4fc value) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            FloatBuffer buf = stack.callocFloat(16);
-            value.get(buf);
+        // Kora: the render thread's scratch buffer instead of a memory stack frame and a new FloatBuffer per upload.
+        FloatBuffer buf = UniformScratch.floats(16);
+        value.get(buf);
 
-            LWJGL.glUniformMatrix4fv(this.index, false, buf);
-        }
+        LWJGL.glUniformMatrix4fv(this.index, false, buf);
     }
 }

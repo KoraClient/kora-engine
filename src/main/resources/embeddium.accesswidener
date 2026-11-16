@@ -80,3 +80,7 @@ accessible field net/minecraft/client/renderer/texture/TextureAtlasSprite y I
 
 
 # 1.21.8
+# Kora: the particle's position, read by QuadParticleGroupMixin's section test
+accessible field net/minecraft/client/particle/Particle x D
+accessible field net/minecraft/client/particle/Particle y D
+accessible field net/minecraft/client/particle/Particle z D

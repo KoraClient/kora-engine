@@ -78,7 +78,11 @@ public class PostmodernRenderPassConfigurationBuilder {
     }
 
     public record PostmodernPipeline(String name, VanillaTerrainConfig config, boolean filtered) implements TerrainRenderPass.PipelineState {
-        private static RenderPass currentChunkRenderPass;
+        // Kora: whether a pass's targets are bound (the encoder's own render-pass state, without a RenderPass object).
+        private static boolean inChunkRenderPass;
+        // Kora: the debug group's label, read when pushed (at once): one supplier for every pass, not one per call.
+        private static String labelPassName = "";
+        private static final java.util.function.Supplier<String> LABEL = () -> "Section layers for " + labelPassName;
         public static GpuSampler terrainSampler;
         /**
          * The sampler vanilla would draw terrain with, built from the texture filtering options. Set before each
@@ -88,7 +92,7 @@ public class PostmodernRenderPassConfigurationBuilder {
 
         @Override
         public void setup() {
-            if (currentChunkRenderPass != null) {
+            if (inChunkRenderPass) {
                 throw new IllegalStateException("In previous render pass");
             }
             if (terrainSampler == null) {
@@ -100,15 +104,11 @@ public class PostmodernRenderPassConfigurationBuilder {
             }
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             var rendertarget = config.target();
-            currentChunkRenderPass = encoder
-                    .createRenderPass(
-                            () -> "Section layers for " + name,
-                            rendertarget.getColorTextureView(),
-                            OptionalInt.empty(),
-                            rendertarget.getDepthTextureView(),
-                            OptionalDouble.empty()
-                    );
             if (encoder instanceof CeleritasCommandEncoder glEncoder) {
+                // Kora: the targets bound as createRenderPass binds them, without its RenderPass object per pass.
+                labelPassName = name;
+                glEncoder.celeritas$beginTarget(LABEL, rendertarget.getColorTextureView(), rendertarget.getDepthTextureView());
+                inChunkRenderPass = true;
                 glEncoder.celeritas$configureForPipeline(config.pipeline());
             } else {
                 throw new IllegalStateException("Unexpected command encoder class: " + encoder.getClass().getName());
@@ -148,11 +148,14 @@ public class PostmodernRenderPassConfigurationBuilder {
             GlStateManager._bindTexture(0);
             GL33C.glBindSampler(2, 0);
             GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
-            Objects.requireNonNull(currentChunkRenderPass);
-            currentChunkRenderPass.close();
-            currentChunkRenderPass = null;
+            if (!inChunkRenderPass) {
+                throw new IllegalStateException("Not in a render pass");
+            }
+            var encoder = (CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder();
+            encoder.celeritas$endTarget();
+            inChunkRenderPass = false;
             // Terrain is drawn with Celeritas's own programs.
-            ((CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder()).celeritas$invalidateAppliedState();
+            encoder.celeritas$invalidateAppliedState();
         }
     }
 

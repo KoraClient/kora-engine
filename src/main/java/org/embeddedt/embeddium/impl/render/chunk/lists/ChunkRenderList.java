@@ -8,7 +8,8 @@ import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.jetbrains.annotations.Nullable;
 
 public class ChunkRenderList {
-    private final RenderRegion region;
+    // Kora: refillable (reset), so a search collector can reuse its lists instead of four new arrays per region per search.
+    private RenderRegion region;
 
     private final byte[] sectionsWithGeometry = new byte[RenderRegion.REGION_SIZE];
     private int sectionsWithGeometryCount = 0;
@@ -26,6 +27,16 @@ public class ChunkRenderList {
 
     public ChunkRenderList(RenderRegion region) {
         this.region = region;
+    }
+
+    /** Kora: empties this list for a region, keeping its arrays (VisibleChunkCollector reuses its lists). */
+    public void reset(RenderRegion region) {
+        this.region = region;
+        this.size = 0;
+        this.sectionsWithGeometryCount = 0;
+        this.sectionsWithSpritesCount = 0;
+        this.sectionsWithEntitiesCount = 0;
+        this.sectionsNeedingDynamicSortCount = 0;
     }
 
     public void add(int index, int flags) {
@@ -101,6 +112,24 @@ public class ChunkRenderList {
 
     public int getSectionsWithEntitiesCount() {
         return this.sectionsWithEntitiesCount;
+    }
+
+    /** Kora: as {@link #getSectionsWithEntities()}, for the sections that need a dynamic sort. Callers must not mutate it. */
+    public byte[] getSectionsNeedingDynamicSort() {
+        return this.sectionsNeedingDynamicSort;
+    }
+
+    public int getSectionsNeedingDynamicSortCount() {
+        return this.sectionsNeedingDynamicSortCount;
+    }
+
+    /**
+     * Kora: the backing array of local section indices which have block entities, as {@link #getSectionsWithGeometry()}
+     * is for geometry: the first {@link #getSectionsWithEntitiesCount()} entries, each masked with {@code 0xFF}. Callers
+     * must not mutate it.
+     */
+    public byte[] getSectionsWithEntities() {
+        return this.sectionsWithEntities;
     }
 
     public RenderRegion getRegion() {

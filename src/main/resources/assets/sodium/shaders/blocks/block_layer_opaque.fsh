@@ -65,11 +65,14 @@ void main() {
 #endif
 
     vec4 m_color = v_Color;
+#ifdef CELERITAS_BILINEAR_QUAD_COLOR
     // Apply correction factor to make the resulting color very close to what true bilinear interpolation would obtain
     // min(x, y) * (1 - max(x, y)) == min(x, y) - (x * y)
+    // Kora: off, so a quad's colors (smooth lighting) vary across its two triangles as vanilla's do.
     float correctionWeight = min(v_QuadCoord.x, v_QuadCoord.y)
             - (v_QuadCoord.x * v_QuadCoord.y);
     m_color += v_RdhFactor * correctionWeight;
+#endif
 
     // Apply per-vertex color. AO shade is applied ahead of time on the CPU.
     diffuseColor *= m_color;

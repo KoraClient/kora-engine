@@ -110,6 +110,11 @@ public class RenderRegion {
         return PositionUtil.packSection(x, y, z);
     }
 
+    /** Kora: this region's key in RenderRegionManager's map (key(x, y, z)), for removing it without an iterator. */
+    public long regionKey() {
+        return key(this.x, this.y, this.z);
+    }
+
     public int getChunkX() {
         return this.x << REGION_WIDTH_SH;
     }

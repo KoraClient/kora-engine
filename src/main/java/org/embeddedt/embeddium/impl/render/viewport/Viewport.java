@@ -11,13 +11,14 @@ import org.joml.Vector3i;
 import org.joml.Vector3ic;
 
 public final class Viewport {
-    private final Frustum frustum;
+    // Kora: refillable (set), so FrustumMixin can hand out a few viewports in turn instead of one per frame.
+    private Frustum frustum;
     private final CameraTransform transform;
 
     private final Vector3i chunkCoords;
     private final Vector3i blockCoords;
 
-    private final @Nullable Matrix4fc vpMatrix;
+    private @Nullable Matrix4fc vpMatrix;
 
     public Viewport(Frustum frustum, Vector3d position) {
         this(frustum, position, null);
@@ -36,6 +37,19 @@ public final class Viewport {
         );
 
         this.blockCoords = new Vector3i(position.x, position.y, position.z, RoundingMode.FLOOR);
+    }
+
+    /**
+     * Kora: refills this viewport for a new frame (no view-projection matrix), as the two-argument constructor builds it.
+     */
+    public Viewport set(Frustum frustum, double x, double y, double z) {
+        this.frustum = frustum;
+        this.transform.set(x, y, z);
+        this.vpMatrix = null;
+        this.chunkCoords.set(PositionUtil.posToSectionCoord(x), PositionUtil.posToSectionCoord(y), PositionUtil.posToSectionCoord(z));
+        // As the constructor's Vector3i(x, y, z, RoundingMode.FLOOR) rounds (JOML has no rounding set on 1.10).
+        this.blockCoords.set((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+        return this;
     }
 
     public boolean isBoxVisible(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
