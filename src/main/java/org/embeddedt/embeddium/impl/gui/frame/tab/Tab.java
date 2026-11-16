@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.gui.frame.tab;
 
-import lombok.Builder;
 import org.taumc.celeritas.api.options.structure.Option;
 import org.taumc.celeritas.api.options.structure.OptionPage;
 import org.embeddedt.embeddium.impl.gui.framework.TextComponent;
@@ -16,10 +15,47 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-@Builder(builderClassName = "Builder", setterPrefix = "set")
 public record Tab<T extends AbstractFrame>(OptionIdentifier<Void> id, TextComponent title, Supplier<Boolean> onSelectFunction, Function<Dim2i, T> frameFunction) {
     public static Tab.Builder<?> createBuilder() {
         return new Tab.Builder<>();
+    }
+
+    public static <T extends AbstractFrame> Builder<T> builder() {
+        return new Builder<>();
+    }
+
+    public static class Builder<T extends AbstractFrame> {
+        private OptionIdentifier<Void> id;
+        private TextComponent title;
+        private Supplier<Boolean> onSelectFunction;
+        private Function<Dim2i, T> frameFunction;
+
+        Builder() {
+        }
+
+        public Builder<T> setId(OptionIdentifier<Void> id) {
+            this.id = id;
+            return this;
+        }
+
+        public Builder<T> setTitle(TextComponent title) {
+            this.title = title;
+            return this;
+        }
+
+        public Builder<T> setOnSelectFunction(Supplier<Boolean> onSelectFunction) {
+            this.onSelectFunction = onSelectFunction;
+            return this;
+        }
+
+        public Builder<T> setFrameFunction(Function<Dim2i, T> frameFunction) {
+            this.frameFunction = frameFunction;
+            return this;
+        }
+
+        public Tab<T> build() {
+            return new Tab<>(this.id, this.title, this.onSelectFunction, this.frameFunction);
+        }
     }
 
     public T createFrame(Dim2i dim) {

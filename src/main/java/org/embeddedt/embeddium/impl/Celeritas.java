@@ -36,6 +36,10 @@ public class Celeritas  implements ClientModInitializer
 
     @Override
     public void onInitializeClient() {
+        // Kora: nothing to set up when the engine is off (Sodium or VulkanMod installed, -Dkora.engine=false).
+        if (!org.embeddedt.embeddium.impl.util.KoraEngineSwitch.ENABLED) {
+            return;
+        }
         MOD_VERSION = FabricLoader.getInstance().getModContainer(MODID).orElseThrow().getMetadata().getVersion().toString();
         FlawlessFrames.onClientInitialization();
 

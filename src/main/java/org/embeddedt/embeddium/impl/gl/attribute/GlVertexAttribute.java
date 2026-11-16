@@ -1,24 +1,40 @@
 package org.embeddedt.embeddium.impl.gl.attribute;
 
-import lombok.Getter;
-
 public class GlVertexAttribute {
-    @Getter
     private final GlVertexAttributeFormat format;
-    @Getter
     private final int count;
-    @Getter
     private final int pointer;
-    @Getter
     private final int size;
-    @Getter
     private final int stride;
 
     private final boolean normalized;
     private final boolean intType;
 
-    @Getter
     private final String name;
+
+    public GlVertexAttributeFormat getFormat() {
+        return this.format;
+    }
+
+    public int getCount() {
+        return this.count;
+    }
+
+    public int getPointer() {
+        return this.pointer;
+    }
+
+    public int getSize() {
+        return this.size;
+    }
+
+    public int getStride() {
+        return this.stride;
+    }
+
+    public String getName() {
+        return this.name;
+    }
 
     /**
      * @param format The format used

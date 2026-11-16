@@ -2,11 +2,10 @@ package org.embeddedt.embeddium.api.render.chunk;
 
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import org.jetbrains.annotations.ApiStatus;
 
 import java.util.function.Predicate;
 
-@ApiStatus.NonExtendable
+/* upstream: @ApiStatus.NonExtendable */
 public interface SectionInfoBuilder {
     /**
      * Adds a sprite to this data container for tracking. If the sprite is tickable, it will be ticked every frame

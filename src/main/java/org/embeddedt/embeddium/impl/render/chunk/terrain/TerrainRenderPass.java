@@ -1,10 +1,5 @@
 package org.embeddedt.embeddium.impl.render.chunk.terrain;
 
-import lombok.Builder;
-import lombok.EqualsAndHashCode;
-import lombok.Getter;
-import lombok.Singular;
-import lombok.experimental.Accessors;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
@@ -12,6 +7,7 @@ import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -23,14 +19,10 @@ import java.util.Objects;
  * Geometry that shares the same terrain render pass may still be able to specify some more dynamic properties. See {@link Material}
  * for more information.
  */
-@Accessors(fluent = true)
-@EqualsAndHashCode
 public class TerrainRenderPass {
     /**
-     * The friendly name of this render pass.
+     * The friendly name of this render pass. Not part of equals and hashCode.
      */
-    @Getter
-    @EqualsAndHashCode.Exclude
     private final String name;
 
     /**
@@ -61,13 +53,11 @@ public class TerrainRenderPass {
 
     public record TessellationKey(ChunkVertexLayout vertexLayout, VertexFetchMode vertexFetchMode, ChunkPrimitiveType primitiveType, boolean sorted) {}
 
-    @Getter
-    @EqualsAndHashCode.Exclude
+    /** Not part of equals and hashCode. */
     private final TessellationKey tessellationKey;
 
     private final Map<String, String> extraDefines;
 
-    @Builder
     public TerrainRenderPass(String name,
                              PipelineState pipelineState,
                              boolean useReverseOrder,
@@ -76,7 +66,7 @@ public class TerrainRenderPass {
                              boolean hasNoLightmap,
                              @NotNull ChunkVertexType vertexType,
                              @NotNull ChunkPrimitiveType primitiveType,
-                             @Singular Map<String, String> extraDefines) {
+                             Map<String, String> extraDefines) {
         if(name == null || name.length() == 0) {
             throw new IllegalArgumentException("Name not specified for terrain pass");
         }
@@ -94,6 +84,123 @@ public class TerrainRenderPass {
         this.vertexFetchMode = VertexFetchMode.select(vertexType.getLayout());
         this.tessellationKey = new TessellationKey(vertexType.getLayout(), this.vertexFetchMode, primitiveType, useTranslucencySorting);
         this.extraDefines = Map.copyOf(extraDefines);
+    }
+
+    public static TerrainRenderPassBuilder builder() {
+        return new TerrainRenderPassBuilder();
+    }
+
+    public String name() {
+        return this.name;
+    }
+
+    public TessellationKey tessellationKey() {
+        return this.tessellationKey;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (o == this) return true;
+        if (!(o instanceof TerrainRenderPass other)) return false;
+        return this.useReverseOrder == other.useReverseOrder
+                && this.fragmentDiscard == other.fragmentDiscard
+                && this.useTranslucencySorting == other.useTranslucencySorting
+                && this.hasNoLightmap == other.hasNoLightmap
+                && Objects.equals(this.pipelineState, other.pipelineState)
+                && Objects.equals(this.primitiveType, other.primitiveType)
+                && Objects.equals(this.vertexType, other.vertexType)
+                && Objects.equals(this.vertexFetchMode, other.vertexFetchMode)
+                && Objects.equals(this.extraDefines, other.extraDefines);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = 1;
+        result = result * 59 + Objects.hashCode(this.pipelineState);
+        result = result * 59 + (this.useReverseOrder ? 79 : 97);
+        result = result * 59 + (this.fragmentDiscard ? 79 : 97);
+        result = result * 59 + (this.useTranslucencySorting ? 79 : 97);
+        result = result * 59 + (this.hasNoLightmap ? 79 : 97);
+        result = result * 59 + Objects.hashCode(this.primitiveType);
+        result = result * 59 + Objects.hashCode(this.vertexType);
+        result = result * 59 + Objects.hashCode(this.vertexFetchMode);
+        result = result * 59 + Objects.hashCode(this.extraDefines);
+        return result;
+    }
+
+    public static class TerrainRenderPassBuilder {
+        private String name;
+        private PipelineState pipelineState;
+        private boolean useReverseOrder;
+        private boolean fragmentDiscard;
+        private boolean useTranslucencySorting;
+        private boolean hasNoLightmap;
+        private ChunkVertexType vertexType;
+        private ChunkPrimitiveType primitiveType;
+        private final Map<String, String> extraDefines = new LinkedHashMap<>();
+
+        TerrainRenderPassBuilder() {
+        }
+
+        public TerrainRenderPassBuilder name(String name) {
+            this.name = name;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder pipelineState(PipelineState pipelineState) {
+            this.pipelineState = pipelineState;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder useReverseOrder(boolean useReverseOrder) {
+            this.useReverseOrder = useReverseOrder;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder fragmentDiscard(boolean fragmentDiscard) {
+            this.fragmentDiscard = fragmentDiscard;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder useTranslucencySorting(boolean useTranslucencySorting) {
+            this.useTranslucencySorting = useTranslucencySorting;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder hasNoLightmap(boolean hasNoLightmap) {
+            this.hasNoLightmap = hasNoLightmap;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder vertexType(ChunkVertexType vertexType) {
+            this.vertexType = vertexType;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder primitiveType(ChunkPrimitiveType primitiveType) {
+            this.primitiveType = primitiveType;
+            return this;
+        }
+
+        public TerrainRenderPassBuilder extraDefine(String key, String value) {
+            this.extraDefines.put(key, value);
+            return this;
+        }
+
+        public TerrainRenderPassBuilder extraDefines(Map<? extends String, ? extends String> extraDefines) {
+            this.extraDefines.putAll(extraDefines);
+            return this;
+        }
+
+        public TerrainRenderPassBuilder clearExtraDefines() {
+            this.extraDefines.clear();
+            return this;
+        }
+
+        public TerrainRenderPass build() {
+            return new TerrainRenderPass(this.name, this.pipelineState, this.useReverseOrder, this.fragmentDiscard,
+                    this.useTranslucencySorting, this.hasNoLightmap, this.vertexType, this.primitiveType, this.extraDefines);
+        }
     }
 
     public boolean isReverseOrder() {

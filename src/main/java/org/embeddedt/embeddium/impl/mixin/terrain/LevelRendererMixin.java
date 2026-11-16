@@ -16,7 +16,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.culling.Frustum;
-import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.client.renderer.state.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.data.AtlasIds;
@@ -35,6 +35,7 @@ import org.joml.Vector3d;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
@@ -63,6 +64,16 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
     @Inject(method = "<init>", at = @At("RETURN"))
     private void initializeRenderer(CallbackInfo ci) {
         this.celeritas$renderer = new CeleritasWorldRenderer(this.minecraft);
+    }
+
+    /**
+     * Kora: the frame's projection matrix, the second Matrix4f renderLevel takes (as upstream captured it on 1.21.11,
+     * a0c0a9e4f; 26.1 takes it from GameRenderer). A variable injector: renderLevel runs every frame.
+     */
+    @ModifyVariable(method = "renderLevel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+    private Matrix4f celeritas$captureProjectionMatrix(Matrix4f projectionMatrix) {
+        this.celeritas$renderer.setCurrentChunkRenderProjection(projectionMatrix);
+        return projectionMatrix;
     }
 
     @Redirect(method = "allChanged()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Options;getEffectiveRenderDistance()I", ordinal = 1))
@@ -157,13 +168,14 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
      * @reason Celeritas renders the chunks itself, so we return a blank list here.
      */
     @Overwrite
-    public ChunkSectionsToRender prepareChunkRenders(Matrix4fc matrix) {
+    private ChunkSectionsToRender prepareChunkRenders(Matrix4fc matrix, double cameraX, double cameraY, double cameraZ) {
         var blocksAtlas = this.minecraft.getTextureManager().getTexture(AtlasIds.BLOCKS).getTextureView();
         celeritas$renderer.setCurrentChunkRenderPose(new Matrix4f(matrix));
         return new ChunkSectionsToRender(blocksAtlas, new EnumMap<>(ChunkSectionLayer.class), 0, new GpuBufferSlice[0]);
     }
 
-    @Redirect(method = "lambda$addMainPass$0", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/blaze3d/textures/GpuSampler;)V"))
+    // Kora: on Fabric the main pass's lambda keeps its intermediary name (lambda$addMainPass$0 on 26.1's Mojang names).
+    @Redirect(method = "method_62214", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/blaze3d/textures/GpuSampler;)V"))
     private void renderChunksWithCeleritas(ChunkSectionsToRender sectionsToRender, ChunkSectionLayerGroup group, GpuSampler terrainSampler) {
         RenderDevice.enterManagedCode();
         var cameraPos = this.levelRenderState.cameraRenderState.pos;
@@ -177,8 +189,9 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         }
     }
 
-    @Inject(method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/level/LevelRenderState;Lnet/minecraft/client/renderer/culling/Frustum;)V", at = @At("RETURN"))
-    private void extractCeleritasBlockEntities(Camera camera, float partialTick, LevelRenderState renderState, Frustum frustum, CallbackInfo ci, @Local(ordinal = 0) boolean showOutlines) {
+    // Kora: vanilla 1.21.11's extraction takes no frustum and has no block-entity outlines (NeoForge adds both).
+    @Inject(method = "extractVisibleBlockEntities(Lnet/minecraft/client/Camera;FLnet/minecraft/client/renderer/state/LevelRenderState;)V", at = @At("RETURN"))
+    private void extractCeleritasBlockEntities(Camera camera, float partialTick, LevelRenderState renderState, CallbackInfo ci) {
         var cameraPos = camera.position();
         celeritas$renderer.renderBlockEntities(new CeleritasWorldRenderer.BlockEntityRenderContext(
                 new PoseStack(),
@@ -190,9 +203,6 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
                 partialTick,
                 null
         ));
-        if (showOutlines && celeritas$renderer.didBlockEntityRequestOutline()) {
-            renderState.haveGlowingEntities = true;
-        }
     }
 
     @Override

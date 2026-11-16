@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.render.chunk.compile.buffers;
 
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltRenderSectionData;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
@@ -12,8 +11,11 @@ import java.util.Objects;
 public class BakedChunkModelBuilder implements ChunkModelBuilder {
     private final ChunkMeshBufferBuilder[] vertexBuffers;
     private final boolean splitBySide;
-    @Getter
     private final ChunkVertexEncoder encoder;
+
+    public ChunkVertexEncoder getEncoder() {
+        return this.encoder;
+    }
 
     private BuiltRenderSectionData renderData;
 

@@ -1,7 +1,5 @@
 package org.taumc.celeritas.api;
 
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
 import org.taumc.celeritas.api.options.structure.OptionGroup;
 import org.taumc.celeritas.api.eventbus.EmbeddiumEvent;
 import org.taumc.celeritas.api.eventbus.EventHandlerRegistrar;
@@ -15,8 +13,6 @@ import java.util.List;
 /**
  * Fired when an option page is created, to allow adding additional {@link OptionGroup} entries at the end of the page.
  */
-@RequiredArgsConstructor
-@Getter
 public class OptionPageConstructionEvent extends EmbeddiumEvent {
     public static final EventHandlerRegistrar<OptionPageConstructionEvent> BUS = new EventHandlerRegistrar<>();
 
@@ -30,6 +26,19 @@ public class OptionPageConstructionEvent extends EmbeddiumEvent {
     private final TextComponent translationKey;
 
     private final List<OptionGroup> additionalGroups = new ArrayList<>();
+
+    public OptionPageConstructionEvent(OptionIdentifier<Void> id, TextComponent translationKey) {
+        this.id = id;
+        this.translationKey = translationKey;
+    }
+
+    public OptionIdentifier<Void> getId() {
+        return this.id;
+    }
+
+    public TextComponent getTranslationKey() {
+        return this.translationKey;
+    }
 
     /**
      * Add a new option group to the end of this page. The group will be inserted at the end, after any

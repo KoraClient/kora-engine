@@ -6,6 +6,7 @@ import org.apache.logging.log4j.Logger;
 import org.embeddedt.embeddium.impl.asm.AnnotationProcessingEngine;
 import org.embeddedt.embeddium.impl.asm.ClientLevelLambdaRemover;
 import org.embeddedt.embeddium.impl.loader.common.EarlyLoaderServices;
+import org.embeddedt.embeddium.impl.util.KoraEngineSwitch;
 import org.embeddedt.embeddium.impl.util.PlatformUtil;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
@@ -27,6 +28,12 @@ public class SodiumMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(String mixinPackage) {
         this.basePackage = mixinPackage;
+
+        // Kora: with the engine off (Sodium or VulkanMod installed, -Dkora.engine=false) nothing loads or applies.
+        if (!KoraEngineSwitch.ENABLED) {
+            this.logger.info("Kora's engine is {}: none of its mixins apply", KoraEngineSwitch.describe());
+            return;
+        }
 
         if (!hasLoaded) {
             hasLoaded = true;
@@ -99,7 +106,7 @@ public class SodiumMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public List<String> getMixins() {
-        if (!EarlyLoaderServices.INSTANCE.getDistribution().isClient()) {
+        if (!KoraEngineSwitch.ENABLED || !EarlyLoaderServices.INSTANCE.getDistribution().isClient()) {
             return null;
         }
 

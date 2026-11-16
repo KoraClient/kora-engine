@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.model.quad.properties;
 
-import lombok.Getter;
 import org.embeddedt.embeddium.api.util.NormI8;
 
 import java.util.Arrays;
@@ -23,14 +22,31 @@ public enum ModelQuadFacing {
     public static final int NONE = 0;
     public static final int ALL = (1 << COUNT) - 1;
 
-    @Getter
     private final int packedNormal;
 
-    @Getter
     private final int stepX, stepY, stepZ;
 
-    @Getter
     private final Axis axis;
+
+    public int getPackedNormal() {
+        return this.packedNormal;
+    }
+
+    public int getStepX() {
+        return this.stepX;
+    }
+
+    public int getStepY() {
+        return this.stepY;
+    }
+
+    public int getStepZ() {
+        return this.stepZ;
+    }
+
+    public Axis getAxis() {
+        return this.axis;
+    }
 
     ModelQuadFacing(int stepX, int stepY, int stepZ, Axis axis) {
         this.stepX = stepX;

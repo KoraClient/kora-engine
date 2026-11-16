@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.modern.render.chunk.compile.pipeline;
 
-import lombok.Getter;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
@@ -30,8 +29,11 @@ public class BlockRenderCache {
     private final FluidRenderer fluidRenderer;
     private final LightPipelineProvider lightPipelineProvider;
 
-    @Getter
     private final BlockModelShaper blockModels;
+
+    public BlockModelShaper getBlockModels() {
+        return this.blockModels;
+    }
 
     private final WorldSlice worldSlice;
 
@@ -46,19 +48,19 @@ public class BlockRenderCache {
                 directionalShadingOff ? DiffuseProvider.NONE : new DiffuseProvider() {
                     @Override
                     public float getDiffuse(float normalX, float normalY, float normalZ, boolean shade) {
-                        var cardinalLighting = world.cardinalLighting();
+                        // Kora: 1.21.11 has each face's shade on the level (26.1's cardinalLighting() holds the same six).
                         if (!shade) {
-                            return cardinalLighting.up();
+                            return world.getShade(Direction.UP, false);
                         }
                         float diffuse = 0;
                         if (normalX != 0) {
-                            diffuse += (normalX > 0 ? cardinalLighting.east() : cardinalLighting.west()) * (normalX * normalX);
+                            diffuse += world.getShade(normalX > 0 ? Direction.EAST : Direction.WEST, true) * (normalX * normalX);
                         }
                         if (normalY != 0) {
-                            diffuse += (normalY > 0 ? cardinalLighting.up() : cardinalLighting.down()) * (normalY * normalY);
+                            diffuse += world.getShade(normalY > 0 ? Direction.UP : Direction.DOWN, true) * (normalY * normalY);
                         }
                         if (normalZ != 0) {
-                            diffuse += (normalZ > 0 ? cardinalLighting.south() : cardinalLighting.north()) * (normalZ * normalZ);
+                            diffuse += world.getShade(normalZ > 0 ? Direction.SOUTH : Direction.NORTH, true) * (normalZ * normalZ);
                         }
                         return Math.min(diffuse, 1f);
                     }

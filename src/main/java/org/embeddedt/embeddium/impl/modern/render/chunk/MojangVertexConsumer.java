@@ -1,8 +1,6 @@
 package org.embeddedt.embeddium.impl.modern.render.chunk;
 
-import com.mojang.blaze3d.vertex.QuadInstance;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.util.ARGB;
 import org.embeddedt.embeddium.api.util.ColorARGB;
@@ -17,6 +15,11 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
 
+/**
+ * Writes vanilla-style vertex data (from the Fabric Rendering API's pipeline) into a chunk mesh. Kora: 1.21.11's
+ * VertexConsumer has no baked-quad fast path (26.1's putBlockBakedQuad with a QuadInstance): quads arrive vertex by
+ * vertex.
+ */
 public class MojangVertexConsumer implements VertexConsumer, AutoCloseable {
     private final ChunkVertexEncoder.Vertex[] vertices = ChunkVertexEncoder.Vertex.uninitializedQuad();
     private ChunkVertexEncoder.Vertex currentVertexObj;
@@ -97,39 +100,6 @@ public class MojangVertexConsumer implements VertexConsumer, AutoCloseable {
         vertex.v = v;
         vertex.light = lightCoords;
         vertex.vanillaNormal = NormI8.pack(nx, ny, nz);
-    }
-
-    @Override
-    public void putBlockBakedQuad(float x, float y, float z, BakedQuad quad, QuadInstance instance) {
-        if (currentIndex == 3) {
-            flushQuad();
-        }
-
-        var quadView = (BakedQuadView)(Object)quad;
-        int vanillaNormal = NormI8.pack(quad.direction().getStepX(), quad.direction().getStepY(), quad.direction().getStepZ());
-        int trueNormal = quadView.getComputedFaceNormal();
-        int lightEmission = quad.materialInfo().lightEmission();
-        var bakedColors = quad.bakedColors();
-        float ox = xOff + x, oy = yOff + y, oz = zOff + z;
-        var vertices = this.vertices;
-
-        for (int i = 0; i < 4; i++) {
-            var vertex = vertices[i];
-            Vector3fc pos = quad.position(i);
-            long packedUv = quad.packedUV(i);
-            vertex.x = ox + pos.x();
-            vertex.y = oy + pos.y();
-            vertex.z = oz + pos.z();
-            vertex.color = ColorARGB.toABGR(ARGB.multiply(instance.getColor(i), bakedColors.color(i)));
-            vertex.u = UVPair.unpackU(packedUv);
-            vertex.v = UVPair.unpackV(packedUv);
-            vertex.light = instance.getLightCoordsWithEmission(i, lightEmission);
-            vertex.vanillaNormal = vanillaNormal;
-            vertex.trueNormal = trueNormal;
-        }
-
-        this.targetBuilder.getVertexBuffer(quadView.getNormalFace()).push(vertices, material);
-        currentIndex = -1;
     }
 
     @Override

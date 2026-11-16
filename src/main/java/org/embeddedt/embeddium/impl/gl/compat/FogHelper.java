@@ -5,9 +5,11 @@ import net.minecraft.client.renderer.fog.FogData;
 import org.embeddedt.embeddium.impl.gl.shader.ShaderBindingContext;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformFloat;
 import org.embeddedt.embeddium.impl.gl.shader.uniform.GlUniformFloat4v;
+import org.embeddedt.embeddium.impl.mixin.terrain.GameRendererAccessor;
 import org.embeddedt.embeddium.impl.render.chunk.fog.FogService;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderComponent;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderEnvironment;
+import org.joml.Vector4f;
 
 import java.util.Collection;
 import java.util.List;
@@ -15,9 +17,25 @@ import java.util.List;
 public class FogHelper implements FogService {
     public static final FogHelper INSTANCE = new FogHelper();
 
-    private static FogData fogData() {
-        return Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState.fogData;
+    /**
+     * Kora: on 1.21.11 the frame's fog lives in the GameRenderer's FogRenderer, which FogRendererMixin captures each
+     * frame (26.1 keeps it in the camera's render state instead). As upstream had it on 1.21.11 (a0c0a9e4f).
+     */
+    public interface FogDataGetter {
+        FogData celeritas$getLastFogData();
+        Vector4f celeritas$getLastFogColor();
     }
+
+    private static FogDataGetter fogRenderer() {
+        return (FogDataGetter) ((GameRendererAccessor) Minecraft.getInstance().gameRenderer).celeritas$getFogRenderer();
+    }
+
+    private static FogData fogData() {
+        return fogRenderer().celeritas$getLastFogData();
+    }
+
+    /** Kora: one array refilled per call (every caller reads it right away), not a new one per frame. */
+    private final float[] fogColor = new float[4];
 
     @Override
     public float getFogEnd() {
@@ -46,8 +64,13 @@ public class FogHelper implements FogService {
 
     @Override
     public float[] getFogColor() {
-        var colorVec = fogData().color;
-        return new float[] { colorVec.x, colorVec.y, colorVec.z, colorVec.w };
+        var colorVec = fogRenderer().celeritas$getLastFogColor();
+        float[] color = this.fogColor;
+        color[0] = colorVec.x;
+        color[1] = colorVec.y;
+        color[2] = colorVec.z;
+        color[3] = colorVec.w;
+        return color;
     }
 
     @Override
@@ -82,7 +105,7 @@ public class FogHelper implements FogService {
         @Override
         public void setup() {
             this.uFogColor.set(FogHelper.INSTANCE.getFogColor());
-            var data = Minecraft.getInstance().gameRenderer.getGameRenderState().levelRenderState.cameraRenderState.fogData;
+            var data = FogHelper.fogData();
             this.uRenderDistFogStart.set(data.renderDistanceStart);
             this.uRenderDistFogEnd.set(data.renderDistanceEnd);
             this.uEnvFogStart.set(data.environmentalStart);

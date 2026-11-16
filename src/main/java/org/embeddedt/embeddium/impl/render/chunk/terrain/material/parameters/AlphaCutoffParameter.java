@@ -1,13 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters;
 
 
-import lombok.Getter;
-import lombok.RequiredArgsConstructor;
-import lombok.experimental.Accessors;
-
-@RequiredArgsConstructor
-@Accessors(fluent = true)
-@Getter
 public enum AlphaCutoffParameter {
     // Must stay in step with ALPHA_CUTOFF in chunk_material.glsl, which is indexed by ordinal.
     ZERO(0.0f),
@@ -16,6 +9,14 @@ public enum AlphaCutoffParameter {
     HALF(0.5f);
 
     private final float cutoff;
+
+    AlphaCutoffParameter(float cutoff) {
+        this.cutoff = cutoff;
+    }
+
+    public float cutoff() {
+        return this.cutoff;
+    }
 
     public static AlphaCutoffParameter valueOf(float val) {
         for (var param : AlphaCutoffParameter.values()) {

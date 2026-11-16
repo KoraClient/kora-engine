@@ -15,7 +15,6 @@ import org.embeddedt.embeddium.impl.world.biome.BiomeSlice;
 import org.embeddedt.embeddium.impl.world.cloned.ChunkRenderContext;
 import org.embeddedt.embeddium.impl.world.cloned.ClonedChunkSection;
 import org.embeddedt.embeddium.impl.world.cloned.ClonedChunkSectionCache;
-import net.fabricmc.fabric.api.rendering.data.v1.RenderAttachedBlockView;
 import net.fabricmc.fabric.api.blockview.v2.FabricBlockView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -61,11 +60,11 @@ import java.util.concurrent.TimeoutException;
  *
  * <p>Object pooling should be used to avoid huge allocations as this class contains many large arrays.</p>
  */
+// Kora: Fabric API 0.141 has only the v2 block view (RenderAttachedBlockView, rendering-data-attachment-v1, is gone).
 @OptionalInterface({
-        FabricBlockView.class,
-        RenderAttachedBlockView.class })
+        FabricBlockView.class })
 public class WorldSlice implements EmbeddiumBlockAndTintGetter
-          , FabricBlockView , RenderAttachedBlockView  {
+          , FabricBlockView  {
     private static final LightLayer[] LIGHT_TYPES = LightLayer.values();
 
     // The number of blocks in a section.

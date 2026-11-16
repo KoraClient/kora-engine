@@ -1,7 +1,6 @@
 package org.embeddedt.embeddium.impl.gl.attribute;
 
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceLinkedOpenHashMap;
-import lombok.AllArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,7 +11,6 @@ import java.util.Comparator;
  * Provides a generic vertex format which contains attributes. Other code can then retrieve
  * the attributes and work with encoded data in a generic manner without needing to rely on a specific format.
  */
-@AllArgsConstructor
 public class GlVertexFormat {
     /**
      * Magic value that will have GlVertexFormat calculate the next pointer to use.
@@ -26,6 +24,11 @@ public class GlVertexFormat {
     private final Reference2ReferenceLinkedOpenHashMap<String, GlVertexAttribute> attributesKeyed;
 
     private final int stride;
+
+    public GlVertexFormat(Reference2ReferenceLinkedOpenHashMap<String, GlVertexAttribute> attributesKeyed, int stride) {
+        this.attributesKeyed = attributesKeyed;
+        this.stride = stride;
+    }
 
     public static Builder builder(int stride) {
         return new Builder(stride);

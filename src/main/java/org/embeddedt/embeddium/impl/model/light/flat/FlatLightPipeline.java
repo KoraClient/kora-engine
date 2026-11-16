@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.model.light.flat;
 
-import lombok.RequiredArgsConstructor;
 import org.embeddedt.embeddium.impl.model.light.DiffuseProvider;
 import org.embeddedt.embeddium.impl.model.light.LightPipeline;
 import org.embeddedt.embeddium.impl.model.light.data.LightDataAccess;
@@ -18,7 +17,6 @@ import static org.embeddedt.embeddium.impl.model.light.data.LightDataAccess.*;
  * A light pipeline which implements "classic-style" lighting through simply using the light value of the adjacent
  * block to a face.
  */
-@RequiredArgsConstructor
 public class FlatLightPipeline implements LightPipeline {
     /**
      * The cache which light data will be accessed from.
@@ -34,6 +32,12 @@ public class FlatLightPipeline implements LightPipeline {
      * Whether or not to even attempt to shade quads using their normals rather than light face.
      */
     private final boolean useQuadNormalsForShading;
+
+    public FlatLightPipeline(LightDataAccess lightCache, DiffuseProvider diffuseProvider, boolean useQuadNormalsForShading) {
+        this.lightCache = lightCache;
+        this.diffuseProvider = diffuseProvider;
+        this.useQuadNormalsForShading = useQuadNormalsForShading;
+    }
 
     @Override
     public void calculate(ModelQuadView quad, int x, int y, int z, QuadLightData out, ModelQuadFacing cullFace, ModelQuadFacing lightFace, boolean shade, boolean applyAoDepthBlending) {

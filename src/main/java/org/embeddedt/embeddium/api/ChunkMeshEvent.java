@@ -4,7 +4,6 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.Level;
 import org.taumc.celeritas.api.eventbus.EmbeddiumEvent;
 import org.taumc.celeritas.api.eventbus.EventHandlerRegistrar;
-import org.jetbrains.annotations.ApiStatus;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -58,7 +57,7 @@ public class ChunkMeshEvent extends EmbeddiumEvent {
         meshAppenders.add(appender);
     }
 
-    @ApiStatus.Internal
+    /* upstream: @ApiStatus.Internal */
     public static List<MeshAppender> post(Level world, SectionPos origin) {
         ChunkMeshEvent event = new ChunkMeshEvent(world, origin);
         BUS.post(event);

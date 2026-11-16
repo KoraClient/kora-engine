@@ -67,7 +67,8 @@ public class PostmodernRenderPassConfigurationBuilder {
 
         private static VanillaTerrainConfig fromLayer(ChunkSectionLayer layer) {
             boolean hasAlphaCutoff = getAlphaCutoff(layer).orElse(0f) > 0;
-            return new VanillaTerrainConfig(getGroup(layer), layer.pipeline(), hasAlphaCutoff, layer.translucent());
+            // Kora: 1.21.11's layers say whether they're sorted on upload (26.1 says translucent()); the same two layers.
+            return new VanillaTerrainConfig(getGroup(layer), layer.pipeline(), hasAlphaCutoff, layer.sortOnUpload());
         }
 
         // Resolved for every pass, since both the main and the translucent target can change between frames.
@@ -117,7 +118,8 @@ public class PostmodernRenderPassConfigurationBuilder {
             var atlasSampler = filtered && vanillaTerrainSampler != null ? vanillaTerrainSampler : terrainSampler;
             bindAndApplyConfig(Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(), 0, atlasSampler);
             GlStateManager._activeTexture(GL32C.GL_TEXTURE2);
-            bindAndApplyConfig(Minecraft.getInstance().gameRenderer.lightmap(), 2, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            // Kora: 1.21.11's lightmap is the LightTexture's view (26.1: gameRenderer.lightmap()).
+            bindAndApplyConfig(Minecraft.getInstance().gameRenderer.lightTexture().getTextureView(), 2, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
         }
 

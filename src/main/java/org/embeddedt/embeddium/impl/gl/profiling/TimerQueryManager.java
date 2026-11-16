@@ -6,7 +6,6 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
-import lombok.Getter;
 
 import java.io.Closeable;
 
@@ -32,8 +31,11 @@ public class TimerQueryManager implements Closeable {
 
     private static final IntArrayFIFOQueue QUERY_POOL = new IntArrayFIFOQueue();
 
-    @Getter
     private long lastTime;
+
+    public long getLastTime() {
+        return this.lastTime;
+    }
 
     private static int allocateQuery() {
         if (!QUERY_POOL.isEmpty()) {

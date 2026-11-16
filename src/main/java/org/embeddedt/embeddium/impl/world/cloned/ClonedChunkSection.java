@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.ints.Int2ReferenceMaps;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
-import lombok.Getter;
 import net.minecraft.util.Util;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.chunk.*;
@@ -48,8 +47,11 @@ public class ClonedChunkSection {
 
     private final @Nullable Int2ReferenceMap<BlockEntity> blockEntityMap;
     private final @Nullable Int2ReferenceMap<Object> blockEntityRenderDataMap;
-    @Getter
     private final ModelDataSnapshotter.Getter modelDataGetter;
+
+    public ModelDataSnapshotter.Getter getModelDataGetter() {
+        return this.modelDataGetter;
+    }
 
     private final @Nullable DataLayer[] lightDataArrays;
 

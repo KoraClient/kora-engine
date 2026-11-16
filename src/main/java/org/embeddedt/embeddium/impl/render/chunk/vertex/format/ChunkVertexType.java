@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.render.chunk.vertex.format;
 
-import org.jetbrains.annotations.MustBeInvokedByOverriders;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -19,7 +18,7 @@ public interface ChunkVertexType {
      */
     ChunkVertexEncoder createEncoder();
 
-    @MustBeInvokedByOverriders
+    /* overriders must call super (upstream: @MustBeInvokedByOverriders) */
     default Map<String, String> getDefines() {
         return new HashMap<>();
     }

@@ -1,8 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.lists;
 
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import lombok.Getter;
-import lombok.Setter;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.SectionLattice;
 import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
@@ -23,12 +21,18 @@ import java.util.function.Supplier;
  * and search thread are shared between passes through {@link SectionGraph}.
  */
 public class RenderListManager {
-    @Getter
     @NotNull
     private SortedRenderLists renderLists;
-    @Getter
     @NotNull
     private ChunkRebuildLists rebuildLists;
+
+    public @NotNull SortedRenderLists getRenderLists() {
+        return this.renderLists;
+    }
+
+    public @NotNull ChunkRebuildLists getRebuildLists() {
+        return this.rebuildLists;
+    }
 
     private final SectionGraph graph;
     private final SectionLattice lattice;
@@ -41,12 +45,21 @@ public class RenderListManager {
     // Non-null for the duration of an in-progress graph search (already completed when the search ran inline).
     private CompletableFuture<VisibleChunkCollector> currentOcclusionFuture;
 
-    @Getter
-    @Setter
     private boolean needsUpdate = true;
 
-    @Getter
     private int lastUpdatedFrame;
+
+    public boolean isNeedsUpdate() {
+        return this.needsUpdate;
+    }
+
+    public void setNeedsUpdate(boolean needsUpdate) {
+        this.needsUpdate = needsUpdate;
+    }
+
+    public int getLastUpdatedFrame() {
+        return this.lastUpdatedFrame;
+    }
 
     private int pendingLastUpdatedFrame;
 

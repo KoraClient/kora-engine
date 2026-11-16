@@ -3,7 +3,6 @@ package org.embeddedt.embeddium.impl.render.chunk;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceMap;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.*;
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.common.util.TimeUtil;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
@@ -42,7 +41,6 @@ import org.embeddedt.embeddium.impl.render.chunk.sorting.CutPlaneIndex;
 import org.embeddedt.embeddium.impl.render.chunk.sorting.PartitionTree;
 import org.embeddedt.embeddium.impl.render.chunk.sorting.SortState;
 import org.embeddedt.embeddium.impl.util.suppliers.ExpiringSupplier;
-import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.Nullable;
 import org.joml.*;
 
@@ -99,8 +97,11 @@ public abstract class RenderSectionManager {
     private long treeStatsWindowStart = System.nanoTime();
     private int treeTriggersThisSecond, treeTriggersLastSecond;
 
-    @Getter
     private final RenderPassConfiguration<?> renderPassConfiguration;
+
+    public RenderPassConfiguration<?> getRenderPassConfiguration() {
+        return this.renderPassConfiguration;
+    }
 
     private final Set<TerrainRenderPass> disabledRenderPasses;
 
@@ -130,11 +131,17 @@ public abstract class RenderSectionManager {
 
     protected final ReferenceSet<RenderSection> sectionsRequestingUpdate = new ReferenceOpenHashSet<>();
 
-    @Getter
     protected final ChunkJobMetricsTracker jobMetricsTracker = new ChunkJobMetricsTracker();
 
-    @Getter
     protected final RenderSectionMetricsTracker sectionMetricsTracker = new RenderSectionMetricsTracker();
+
+    public ChunkJobMetricsTracker getJobMetricsTracker() {
+        return this.jobMetricsTracker;
+    }
+
+    public RenderSectionMetricsTracker getSectionMetricsTracker() {
+        return this.sectionMetricsTracker;
+    }
 
     @Deprecated
     public RenderSectionManager(RenderPassConfiguration<?> configuration, Supplier<ChunkBuildContext> contextSupplier,
@@ -744,7 +751,7 @@ public abstract class RenderSectionManager {
                 section.getPackedMetadata(), this::markGraphDirty);
     }
 
-    @MustBeInvokedByOverriders
+    /* overriders must call super (upstream: @MustBeInvokedByOverriders) */
     protected boolean updateSectionInfo(RenderSection render, @Nullable BuiltRenderSectionData info) {
         boolean firstBuild = render.getBuiltContext() == null && info != null;
         boolean changed = render.setInfo(info);

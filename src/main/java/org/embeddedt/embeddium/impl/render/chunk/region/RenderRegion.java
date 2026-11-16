@@ -2,7 +2,6 @@ package org.embeddedt.embeddium.impl.render.chunk.region;
 
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.gl.arena.GlBufferArena;
 import org.embeddedt.embeddium.impl.gl.arena.staging.StagingBuffer;
 import org.embeddedt.embeddium.impl.gl.buffer.GlBuffer;
@@ -52,14 +51,23 @@ public class RenderRegion {
     private final int commonVertexStride;
     private final int x, y, z;
 
-    @Getter
     private final int id;
 
     private final RenderSection[] sections = new RenderSection[RenderRegion.REGION_SIZE];
-    @Getter
     private final long[] sectionLoadTimes = new long[RenderRegion.REGION_SIZE];
-    @Getter
     private long newestSectionLoadTime;
+
+    public int getId() {
+        return this.id;
+    }
+
+    public long[] getSectionLoadTimes() {
+        return this.sectionLoadTimes;
+    }
+
+    public long getNewestSectionLoadTime() {
+        return this.newestSectionLoadTime;
+    }
 
     private int sectionCount;
 
@@ -71,7 +79,6 @@ public class RenderRegion {
     /**
      * Incremented each time the set of render passes in the region is changed.
      */
-    @Getter
     private int passSetUpdateCount = 0;
 
     /**
@@ -79,8 +86,15 @@ public class RenderRegion {
      * removed from the region. Consumers that derive per-region state from section data can compare this against a
      * cached value to skip recomputation.
      */
-    @Getter
     private int dataRevision = 0;
+
+    public int getPassSetUpdateCount() {
+        return this.passSetUpdateCount;
+    }
+
+    public int getDataRevision() {
+        return this.dataRevision;
+    }
 
     RenderRegion(int x, int y, int z, int id, StagingBuffer stagingBuffer, int commonVertexStride) {
         this.x = x;

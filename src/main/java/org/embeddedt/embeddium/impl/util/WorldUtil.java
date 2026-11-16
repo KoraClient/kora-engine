@@ -53,6 +53,7 @@ public class WorldUtil {
     }
 
     public static float getShade(BlockAndTintGetter getter, Direction lightFace, boolean shade) {
-        return shade ? getter.cardinalLighting().byFace(lightFace) : getter.cardinalLighting().up();
+        // Kora: 1.21.11 asks the level for each face's shade (26.1 moved it to cardinalLighting()).
+        return getter.getShade(lightFace, shade);
     }
 }

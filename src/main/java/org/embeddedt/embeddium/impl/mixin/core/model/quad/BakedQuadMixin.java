@@ -4,8 +4,6 @@ import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
-import net.neoforged.neoforge.client.model.quad.BakedColors;
-import net.neoforged.neoforge.client.model.quad.BakedNormals;
 import org.embeddedt.embeddium.impl.model.quad.BakedQuadView;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFlags;
@@ -14,11 +12,16 @@ import org.embeddedt.embeddium.impl.render.chunk.sprite.SpriteTransparencyLevel;
 import org.embeddedt.embeddium.impl.util.ModelQuadUtil;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3fc;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 
+/**
+ * Celeritas's view of a baked quad. Kora: vanilla 1.21.11's BakedQuad, a record of four positions and UVs, the tint
+ * index, the face, the sprite, the shade flag and the light emission; upstream's 1.21.11 version (a0c0a9e4f) read the
+ * per-vertex colours, normals and the AO flag NeoForge adds, which vanilla quads don't have: white, no normals, and AO
+ * decided per model part as vanilla does.
+ */
 @Mixin(BakedQuad.class)
 public abstract class BakedQuadMixin implements BakedQuadView {
     @Shadow
@@ -28,20 +31,20 @@ public abstract class BakedQuadMixin implements BakedQuadView {
     public abstract long packedUV(int index);
 
     @Shadow
+    public abstract TextureAtlasSprite sprite();
+
+    @Shadow
+    public abstract int tintIndex();
+
+    @Shadow
     public abstract Direction direction();
 
     @Shadow
-    public abstract BakedNormals bakedNormals();
+    public abstract boolean shade();
 
     @Shadow
-    public abstract BakedColors bakedColors();
+    public abstract int lightEmission();
 
-    @Shadow
-    public abstract BakedQuad.MaterialInfo materialInfo();
-
-    @Shadow
-    @Final
-    private BakedQuad.MaterialInfo materialInfo;
     @Unique
     private int flags;
 
@@ -68,12 +71,12 @@ public abstract class BakedQuadMixin implements BakedQuadView {
 
     @Override
     public int getColor(int idx) {
-        return this.bakedColors().color(idx);
+        return 0xFFFFFFFF;
     }
 
     @Override
     public Object celeritas$getSprite() {
-        return this.materialInfo().sprite();
+        return this.sprite();
     }
 
     @Override
@@ -93,12 +96,12 @@ public abstract class BakedQuadMixin implements BakedQuadView {
 
     @Override
     public int getVanillaLightEmission() {
-        return this.materialInfo().lightEmission();
+        return this.lightEmission();
     }
 
     @Override
     public int getForgeNormal(int idx) {
-        return this.bakedNormals().normal(idx);
+        return 0;
     }
 
     @Override
@@ -117,16 +120,17 @@ public abstract class BakedQuadMixin implements BakedQuadView {
 
     @Override
     public @Nullable SpriteTransparencyLevel getTransparencyLevel() {
-        return switch (this.materialInfo().layer()) {
-            case SOLID -> SpriteTransparencyLevel.OPAQUE;
-            case CUTOUT -> SpriteTransparencyLevel.TRANSPARENT;
-            case TRANSLUCENT -> SpriteTransparencyLevel.TRANSLUCENT;
-        };
+        TextureAtlasSprite s = this.sprite();
+        if (s != null && (this.flags & ModelQuadFlags.IS_TRUSTED_SPRITE) != 0) {
+            return SpriteTransparencyLevel.Holder.getTransparencyLevel(s);
+        } else {
+            return null;
+        }
     }
 
     @Override
     public int getColorIndex() {
-        return this.materialInfo().tintIndex();
+        return this.tintIndex();
     }
 
     @Override
@@ -155,12 +159,12 @@ public abstract class BakedQuadMixin implements BakedQuadView {
     @Override
     @Unique(silent = true) // The target class has a function with the same name in a remapped environment
     public boolean hasShade() {
-        return this.materialInfo().shade();
+        return this.shade();
     }
 
     @Override
     public boolean hasAmbientOcclusion() {
-        return this.materialInfo().ambientOcclusion();
+        return true;
     }
 
     @Override

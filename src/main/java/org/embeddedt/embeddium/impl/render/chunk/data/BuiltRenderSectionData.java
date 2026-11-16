@@ -1,7 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.data;
 
 import org.embeddedt.embeddium.impl.render.chunk.lists.RenderVisualsService;
-import org.jetbrains.annotations.MustBeInvokedByOverriders;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
@@ -21,7 +20,7 @@ public class BuiltRenderSectionData {
         return this.hasBlockGeometry ? (1 << RenderVisualsService.HAS_BLOCK_GEOMETRY) : 0;
     }
 
-    @MustBeInvokedByOverriders
+    /* overriders must call super (upstream: @MustBeInvokedByOverriders) */
     public void bake() {
 
     }

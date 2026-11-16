@@ -29,8 +29,9 @@ public class ArrayLightDataCache extends LightDataAccess {
         BlockState state = world.getBlockState(pos);
 
         boolean em = state.emissiveRendering(world, pos);
+        // Kora: 1.21.11's light block is cached on the state, without arguments (upstream's gate gives 1.21.1's call).
         boolean op = state.isViewBlocking(world, pos) && (
-                state.getLightBlock(world, pos) != 0
+                state.getLightBlock() != 0
         );
         boolean fo = state.isSolidRender();
         boolean fc = state.isCollisionShapeFullBlock(world, pos);

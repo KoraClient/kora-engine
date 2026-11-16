@@ -24,6 +24,8 @@ import org.embeddedt.embeddium.impl.util.DirectionUtil;
 import org.embeddedt.embeddium.impl.util.ModelQuadUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.block.model.BlockStateModel;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
@@ -77,7 +79,7 @@ public class BlockRenderer {
 
         this.occlusionCache = new BlockOcclusionCache();
         this.useAmbientOcclusion = Minecraft.useAmbientOcclusion();
-        this.fabricModelRenderingHandler = FRAPIRenderHandler.INDIGO_PRESENT ? new IndigoBlockRenderContext(this.occlusionCache, config.lighters.getLightData()) : null;
+        this.fabricModelRenderingHandler = FRAPIRenderHandler.INDIGO_PRESENT ? new IndigoBlockRenderContext(config.lighters.getLightData()) : null;
         this.isRenderPassOptEnabled = Celeritas.options().performance.useRenderPassOptimization;
 
         this.colorEncoder = ChunkColorWriter.EMBEDDIUM;
@@ -110,14 +112,6 @@ public class BlockRenderer {
 
         renderOffset = ctx.state().getOffset(ctx.pos());
 
-
-        // Delegate FRAPI models to their pipeline
-        if (this.fabricModelRenderingHandler != null && FRAPIModelUtils.isFRAPIModel(ctx.model())) {
-            this.fabricModelRenderingHandler.reset();
-            this.fabricModelRenderingHandler.renderEmbeddium(ctx, buffers, ctx.stack(), ctx.random());
-            return;
-        }
-
         for (Direction face : DirectionUtil.ALL_DIRECTIONS) {
             List<BakedQuad> quads = this.getGeometry(ctx, face);
 
@@ -136,6 +130,21 @@ public class BlockRenderer {
 
         usedContextEncoders.forEach(ContextAwareChunkVertexEncoder::finishRenderingBlock);
         usedContextEncoders.clear();
+    }
+
+    /**
+     * Kora: whether a block's model needs the Fabric Rendering API (Indigo's pipeline) rather than Celeritas's own
+     * path over its parts' quads. On 1.21.11 the API's entry point is the block's whole model (emitQuads), so the
+     * meshing task asks this once per block, with the parts the model chose.
+     */
+    public boolean needsFabricRenderer(BlockStateModel model, List<BlockModelPart> parts) {
+        return this.fabricModelRenderingHandler != null && !FRAPIModelUtils.isVanillaModel(model, parts);
+    }
+
+    /** Kora: the block's model through the Fabric Rendering API, into this section's buffers. */
+    public void renderFabricModel(BlockRenderContext ctx, BlockStateModel model, ChunkBuildBuffers buffers) {
+        this.fabricModelRenderingHandler.reset();
+        this.fabricModelRenderingHandler.renderEmbeddium(ctx, model, buffers);
     }
 
     private List<BakedQuad> getGeometry(BlockRenderContext ctx, Direction face) {
@@ -252,17 +261,13 @@ public class BlockRenderer {
         vertexBuffer.push(vertices, material);
     }
 
-    private boolean modelUsesAO(BlockRenderContext ctx) {
-        return ctx.model().useAmbientOcclusion();
-    }
-
+    /**
+     * Kora: vanilla 1.21.11's rule (ModelBlockRenderer.tesselateBlock): smooth lighting when the option is on, the
+     * block emits no light and the block's first model part asks for ambient occlusion. Upstream's 1.21.11 code also
+     * asked Forge's per-model light-emission override (EmbeddiumBakedModelExtension), which Fabric doesn't have.
+     */
     private LightMode getLightingMode(BlockRenderContext ctx) {
-        var model = ctx.model();
-        var state = ctx.state();
-        if (this.useAmbientOcclusion && modelUsesAO(ctx)
-                && (
-                        ((EmbeddiumBakedModelExtension)model).useAmbientOcclusionWithLightEmission(state, ctx.renderLayer())
-                   || ctx.lightEmission() == 0)) {
+        if (this.useAmbientOcclusion && ctx.blockUsesAO() && ctx.lightEmission() == 0) {
             return LightMode.SMOOTH;
         } else {
             return LightMode.FLAT;

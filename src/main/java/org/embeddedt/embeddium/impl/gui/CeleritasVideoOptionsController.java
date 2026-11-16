@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.gui;
 
-import lombok.Getter;
 import org.taumc.celeritas.api.OptionGUIConstructionEvent;
 import org.taumc.celeritas.api.options.structure.Option;
 import org.taumc.celeritas.api.options.structure.OptionFlag;
@@ -32,14 +31,20 @@ public class CeleritasVideoOptionsController implements Renderable {
     private final Runnable onClose;
     private final DrawContext font;
 
-    @Getter
     private AbstractFrame frame;
     private FlatButtonWidget applyButton, closeButton, undoButton;
     private SearchTextFieldComponent searchTextField;
     private final SearchTextFieldModel searchTextModel;
 
-    @Getter
     private boolean hasPendingChanges;
+
+    public AbstractFrame getFrame() {
+        return this.frame;
+    }
+
+    public boolean isHasPendingChanges() {
+        return this.hasPendingChanges;
+    }
 
     private boolean firstInit = true;
 

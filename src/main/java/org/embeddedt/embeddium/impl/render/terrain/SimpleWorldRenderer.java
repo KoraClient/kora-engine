@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.render.terrain;
 
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.common.util.NativeBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
@@ -35,8 +34,11 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
     protected Viewport currentViewport;
 
-    @Getter
     protected SECTIONMANAGER renderSectionManager;
+
+    public SECTIONMANAGER getRenderSectionManager() {
+        return this.renderSectionManager;
+    }
 
     public void setWorld(WORLD world) {
         // Check that the world is actually changing

@@ -6,13 +6,9 @@ import org.lwjgl.opengl.GL42;
 import org.lwjgl.opengl.GL43;
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
-import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
-
 /**
  * An enumeration over the supported OpenGL shader types.
  */
-@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public enum ShaderType {
     VERTEX(GL20.GL_VERTEX_SHADER, "vsh"),
     FRAGMENT(GL20.GL_FRAGMENT_SHADER, "fsh"),
@@ -30,4 +26,9 @@ public enum ShaderType {
 
     public final int id;
     public final String fileExtension;
+
+    ShaderType(int id, String fileExtension) {
+        this.id = id;
+        this.fileExtension = fileExtension;
+    }
 }

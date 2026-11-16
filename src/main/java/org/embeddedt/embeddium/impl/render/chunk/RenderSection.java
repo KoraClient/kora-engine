@@ -1,7 +1,5 @@
 package org.embeddedt.embeddium.impl.render.chunk;
 
-import lombok.Getter;
-import lombok.Setter;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltRenderSectionData;
 import org.embeddedt.embeddium.impl.render.chunk.lists.RenderVisualsService;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.VisibilityEncoding;
@@ -59,7 +57,6 @@ public class RenderSection extends AbstractSection {
      * resort that pass' geometry as the camera moves. Only passes that actually need resorting appear here, so this is
      * empty for sections whose translucent geometry (if any) was sorted once at mesh time.
      */
-    @Getter
     @NotNull
     private Map<TerrainRenderPass, SortState.Resortable> translucencySortStates = Collections.emptyMap();
 
@@ -67,8 +64,15 @@ public class RenderSection extends AbstractSection {
      * The {@link SortState#debugIndex()} of the most expensive sort among this section's translucent passes, or
      * {@link #NO_TRANSLUCENT_GEOMETRY} if it has none. Only consumed by the debug overlay.
      */
-    @Getter
     private int highestSortingIndex = NO_TRANSLUCENT_GEOMETRY;
+
+    public @NotNull Map<TerrainRenderPass, SortState.Resortable> getTranslucencySortStates() {
+        return this.translucencySortStates;
+    }
+
+    public int getHighestSortingIndex() {
+        return this.highestSortingIndex;
+    }
 
     public enum SortMode {
         NONE,
@@ -76,9 +80,12 @@ public class RenderSection extends AbstractSection {
         DYNAMIC
     }
 
-    @Getter
     @NotNull
     private SortMode sortMode = SortMode.NONE;
+
+    public @NotNull SortMode getSortMode() {
+        return this.sortMode;
+    }
 
     // Pending Update State
 
@@ -95,9 +102,15 @@ public class RenderSection extends AbstractSection {
     // Lifetime state
     private boolean disposed;
 
-    @Getter
-    @Setter
     private long lastBuildDurationNanos;
+
+    public long getLastBuildDurationNanos() {
+        return this.lastBuildDurationNanos;
+    }
+
+    public void setLastBuildDurationNanos(long lastBuildDurationNanos) {
+        this.lastBuildDurationNanos = lastBuildDurationNanos;
+    }
 
     // Used by the translucency sorter, to determine when a section needs sorting again
     public double lastCameraX, lastCameraY, lastCameraZ;

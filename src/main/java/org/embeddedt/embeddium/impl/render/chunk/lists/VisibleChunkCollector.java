@@ -4,8 +4,6 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongComparators;
 import it.unimi.dsi.fastutil.longs.LongHeaps;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import lombok.AccessLevel;
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.render.chunk.ChunkUpdateType;
 import org.embeddedt.embeddium.impl.render.chunk.PackedSectionMetadata;
 import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
@@ -18,9 +16,12 @@ import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.joml.Vector3ic;
 
 public class VisibleChunkCollector implements OcclusionCuller.Visitor {
-    @Getter(AccessLevel.PACKAGE)
     private final ObjectArrayList<ChunkRenderList> sortedRenderLists;
     private final EnumMap<ChunkUpdateType, ArrayDeque<RenderSection>> sortedRebuildLists;
+
+    ObjectArrayList<ChunkRenderList> getSortedRenderLists() {
+        return this.sortedRenderLists;
+    }
     private final int[] rebuildQueueOverflowCounts;
     private final ChunkRenderList[] renderListsByRegion;
 

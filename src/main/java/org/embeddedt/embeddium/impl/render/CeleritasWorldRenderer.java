@@ -5,8 +5,6 @@ import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import lombok.Getter;
-import lombok.Setter;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -51,9 +49,34 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
     // shader will be enabled appropriately
     private boolean blockEntityRequestedOutline;
 
-    @Getter
-    @Setter
     private Matrix4f currentChunkRenderPose;
+
+    public Matrix4f getCurrentChunkRenderPose() {
+        return this.currentChunkRenderPose;
+    }
+
+    public void setCurrentChunkRenderPose(Matrix4f currentChunkRenderPose) {
+        this.currentChunkRenderPose = currentChunkRenderPose;
+    }
+
+    // Kora: the projection and the shared frame counter serve the postmodern renderer, which 1.21.11 runs as 26.1
+    // does (upstream gates both to 26.1 since it stopped building 1.21.11).
+    private Matrix4f currentChunkRenderProjection;
+
+    // Shared by the terrain and shadow passes, since each search must use a frame number no other has used.
+    private int frame;
+
+    public Matrix4f getCurrentChunkRenderProjection() {
+        return this.currentChunkRenderProjection;
+    }
+
+    public void setCurrentChunkRenderProjection(Matrix4f currentChunkRenderProjection) {
+        this.currentChunkRenderProjection = currentChunkRenderProjection;
+    }
+
+    public int nextFrame() {
+        return this.frame++;
+    }
 
 
     private boolean useEntityCulling;
@@ -200,8 +223,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         } else {
             crumblingOverlay = null;
         }
-        // intentionally block the frustum culling
-        var state = dispatcher.tryExtractRenderState(entity, context.tickDelta(), crumblingOverlay, null);
+        // Kora: vanilla 1.21.11 takes no frustum here (NeoForge's added one, which upstream passed as null).
+        var state = dispatcher.tryExtractRenderState(entity, context.tickDelta(), crumblingOverlay);
         if (state != null) {
             context.renderState().blockEntityRenderStates.add(state);
         }
@@ -241,7 +264,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
 
     public record BlockEntityRenderContext(
             PoseStack pose,
-            net.minecraft.client.renderer.state.level.LevelRenderState renderState,
+            net.minecraft.client.renderer.state.LevelRenderState renderState,
             double x,
             double y,
             double z,

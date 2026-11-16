@@ -7,10 +7,18 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Shadow;
 
+/**
+ * Lets the terrain renderer apply a vanilla pipeline's GL state through Blaze3D's own encoder, and tell the encoder to
+ * forget what it last applied after drawing with its own programs. Kora: on 1.21.11 GlCommandEncoder is the encoder
+ * itself (26.1 puts a backend behind CommandEncoder, which upstream's CommandEncoderMixin forwards to), and its
+ * applyPipelineState is private.
+ */
 @Mixin(targets = { "com/mojang/blaze3d/opengl/GlCommandEncoder"} )
 public abstract class GlCommandEncoderMixin implements CeleritasCommandEncoder {
     @Shadow
-    protected abstract void applyPipelineState(RenderPipeline pipeline);
+    private void applyPipelineState(RenderPipeline pipeline) {
+        throw new AssertionError();
+    }
 
     @Shadow
     private @Nullable RenderPipeline lastPipeline;

@@ -1,7 +1,6 @@
 package org.embeddedt.embeddium.impl.render.chunk.compile;
 
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
-import lombok.Getter;
 import org.embeddedt.embeddium.impl.gl.util.VertexRange;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.RenderPassConfiguration;
@@ -28,8 +27,11 @@ public final class ChunkBuildBuffers {
     private static final ModelQuadFacing[] ONLY_UNASSIGNED = new ModelQuadFacing[] { ModelQuadFacing.UNASSIGNED };
     private final Reference2ReferenceOpenHashMap<TerrainRenderPass, BakedChunkModelBuilder> builders = new Reference2ReferenceOpenHashMap<>();
 
-    @Getter
     private final RenderPassConfiguration<?> renderPassConfiguration;
+
+    public RenderPassConfiguration<?> getRenderPassConfiguration() {
+        return this.renderPassConfiguration;
+    }
 
     private BuiltRenderSectionData renderData;
     private int sectionIndex;

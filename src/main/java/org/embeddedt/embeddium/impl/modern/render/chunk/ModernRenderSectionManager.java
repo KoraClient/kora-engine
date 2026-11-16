@@ -1,6 +1,5 @@
 package org.embeddedt.embeddium.impl.modern.render.chunk;
 
-import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -37,8 +36,11 @@ import java.util.List;
 
 public class ModernRenderSectionManager extends RenderSectionManager {
     private final ClientLevel world;
-    @Getter
     private final ClonedChunkSectionCache sectionCache;
+
+    public ClonedChunkSectionCache getSectionCache() {
+        return this.sectionCache;
+    }
 
     protected ModernRenderSectionManager(RenderPassConfiguration<?> configuration, ClientLevel world, int renderDistance, CommandList commandList) {
         super(configuration,

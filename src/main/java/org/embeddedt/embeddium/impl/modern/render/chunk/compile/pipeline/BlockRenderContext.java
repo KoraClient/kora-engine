@@ -1,9 +1,6 @@
 package org.embeddedt.embeddium.impl.modern.render.chunk.compile.pipeline;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import lombok.Getter;
-import lombok.Setter;
-import lombok.experimental.Accessors;
 import org.embeddedt.embeddium.api.world.EmbeddiumBlockAndTintGetter;
 import org.embeddedt.embeddium.impl.asm.ProxyClassGenerator;
 import org.embeddedt.embeddium.impl.util.WorldUtil;
@@ -17,7 +14,6 @@ import org.joml.Vector3fc;
  * Holds the context for the current block being rendered in a chunk section. This container is reused rather than
  * being freshly constructed for each block to avoid allocations.
  */
-@Accessors(fluent = true)
 public class BlockRenderContext {
     private static final ProxyClassGenerator<WorldSlice, EmbeddiumBlockAndTintGetter> WORLD_SLICE_LOCAL_GENERATOR = new ProxyClassGenerator<>(WorldSlice.class, "WorldSliceLocal", EmbeddiumBlockAndTintGetter.class);
 
@@ -34,31 +30,67 @@ public class BlockRenderContext {
     /**
      * The model used for this block.
      */
-    @Getter
-    @Setter
-    private net.minecraft.client.renderer.block.dispatch.BlockStateModelPart model;
+    // Kora: 1.21.11's model part and section layer types (26.1: block.dispatch.BlockStateModelPart, its own RenderType).
+    private net.minecraft.client.renderer.block.model.BlockModelPart model;
 
     private long seed;
 
 
-    @Getter
-    @Setter
-    private RenderType renderLayer;
+    private net.minecraft.client.renderer.chunk.ChunkSectionLayer renderLayer;
+
+    /** Kora: whether the block's first model part asks for ambient occlusion, which vanilla applies to every part. */
+    private boolean blockUsesAO;
 
     private int lightValue = -1;
 
-    @Getter
     private final net.minecraft.util.RandomSource random = new net.minecraft.world.level.levelgen.SingleThreadedRandomSource(42L);
 
     /**
      * Increments each time the block being rendered changes; used to efficiently avoid re-retrieving data
      * in lower-level constructs (e.g. vertex encoder).
      */
-    @Getter
     private int updateVersion;
 
-    @Getter
     private GeometryCategory category = GeometryCategory.BLOCK;
+
+    public net.minecraft.client.renderer.block.model.BlockModelPart model() {
+        return this.model;
+    }
+
+    public BlockRenderContext model(net.minecraft.client.renderer.block.model.BlockModelPart model) {
+        this.model = model;
+        return this;
+    }
+
+    public net.minecraft.client.renderer.chunk.ChunkSectionLayer renderLayer() {
+        return this.renderLayer;
+    }
+
+    public BlockRenderContext renderLayer(net.minecraft.client.renderer.chunk.ChunkSectionLayer renderLayer) {
+        this.renderLayer = renderLayer;
+        return this;
+    }
+
+    public boolean blockUsesAO() {
+        return this.blockUsesAO;
+    }
+
+    public BlockRenderContext blockUsesAO(boolean blockUsesAO) {
+        this.blockUsesAO = blockUsesAO;
+        return this;
+    }
+
+    public net.minecraft.util.RandomSource random() {
+        return this.random;
+    }
+
+    public int updateVersion() {
+        return this.updateVersion;
+    }
+
+    public GeometryCategory category() {
+        return this.category;
+    }
 
     public BlockRenderContext(WorldSlice world) {
         this.localSlice = WORLD_SLICE_LOCAL_GENERATOR.generateWrapper(world);

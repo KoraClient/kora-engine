@@ -3,6 +3,7 @@ package org.embeddedt.embeddium.impl.modern.render.chunk.compile.tasks;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceMap;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
+import net.minecraft.client.renderer.block.model.BlockModelPart;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.level.block.AirBlock;
 import org.embeddedt.embeddium.api.render.chunk.SectionInfoBuilder;
@@ -94,7 +95,7 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
 
 
 
-        ObjectArrayList<BlockStateModelPart> partsList = new ObjectArrayList<>();
+        ObjectArrayList<BlockModelPart> partsList = new ObjectArrayList<>();
 
         try {
             for (int y = minY; y < maxY; y++) {
@@ -122,15 +123,24 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
                         if (blockState.getRenderShape() == RenderShape.MODEL) {
                             long seed = blockState.getSeed(blockPos);
                             context.update(GeometryCategory.BLOCK, blockPos, modelOffset, blockState, seed);
+                            // Kora: one section layer per block state on 1.21.11, as vanilla's SectionCompiler picks it.
+                            context.renderLayer(ItemBlockRenderTypes.getChunkRenderType(blockState));
 
-
-                            var model = cache.getBlockModels().get(blockState);
+                            var blockRenderer = cache.getBlockRenderer();
+                            var model = cache.getBlockModels().getBlockModel(blockState);
                             context.random().setSeed(seed);
-                            model.collectParts(context.localSlice(), blockPos, blockState, context.random(), partsList);
-                            //noinspection ForLoopReplaceableByForEach
-                            for (int i = 0; i < partsList.size(); i++) {
-                                context.model(partsList.get(i));
-                                cache.getBlockRenderer().renderModel(context, buffers);
+                            model.collectParts(context.random(), partsList);
+
+                            if (blockRenderer.needsFabricRenderer(model, partsList)) {
+                                // Kora: a model only the Fabric Rendering API can draw (connected textures, a mod's own).
+                                blockRenderer.renderFabricModel(context, model, buffers);
+                            } else if (!partsList.isEmpty()) {
+                                context.blockUsesAO(partsList.get(0).useAmbientOcclusion());
+                                //noinspection ForLoopReplaceableByForEach
+                                for (int i = 0; i < partsList.size(); i++) {
+                                    context.model(partsList.get(i));
+                                    blockRenderer.renderModel(context, buffers);
+                                }
                             }
                             partsList.clear();
 
