@@ -14,6 +14,13 @@ class AoFaceData {
 
     private int flags;
 
+    /**
+     * Kora: vanilla 1.21.11's {@code ModelBlockRenderer.AmbientOcclusionRenderStorage.calculate}, sample for sample
+     * (decision 2: vanilla's look), in place of upstream's corrected sampling, whose fixes (MC-148689, MC-12558, emissive
+     * corners blended last, dark corners raised to the darkest lit one) change the look. {@code offset} is vanilla's
+     * {@code faceCubic}: the corners come from the plane in front of the face, otherwise from the block's own plane.
+     * The corner order of {@link AoNeighborInfo} is vanilla's {@code AdjacencyInfo}'s, face for face.
+     */
     public void initLightData(LightDataAccess cache, int x, int y, int z, ModelQuadFacing direction, boolean offset) {
         final int adjX;
         final int adjY;
@@ -31,107 +38,92 @@ class AoFaceData {
 
         final int adjWord = cache.get(adjX, adjY, adjZ);
 
+        // The centre's light: the block in front of a cubic face; otherwise the block itself, or the block in front of
+        // the face when that one isn't a solid render. Emissive blocks count as full bright, as getLightColor gives.
         final int calm;
-        final boolean caem;
 
-        if (offset && unpackFO(adjWord)) {
-            final int originWord = cache.get(x, y, z);
-            calm = getLightmap(originWord);
-            caem = unpackEM(originWord);
+        if (offset) {
+            calm = getEmissiveLightmap(adjWord);
         } else {
-            calm = getLightmap(adjWord);
-            caem = unpackEM(adjWord);
+            final int frontWord = cache.get(x, y, z, direction);
+            calm = unpackFO(frontWord) ? getEmissiveLightmap(adjWord) : getEmissiveLightmap(frontWord);
         }
 
+        // The centre's shade: the plane's own block.
         final float caao = unpackAO(adjWord);
 
         ModelQuadFacing[] faces = AoNeighborInfo.get(direction).faces;
 
         final int e0 = cache.get(adjX, adjY, adjZ, faces[0]);
-        final int e0lm = getLightmap(e0);
+        final int e0lm = getEmissiveLightmap(e0);
         final float e0ao = unpackAO(e0);
-        final boolean e0op = unpackOP(e0);
-        final boolean e0em = unpackEM(e0);
 
         final int e1 = cache.get(adjX, adjY, adjZ, faces[1]);
-        final int e1lm = getLightmap(e1);
+        final int e1lm = getEmissiveLightmap(e1);
         final float e1ao = unpackAO(e1);
-        final boolean e1op = unpackOP(e1);
-        final boolean e1em = unpackEM(e1);
 
         final int e2 = cache.get(adjX, adjY, adjZ, faces[2]);
-        final int e2lm = getLightmap(e2);
+        final int e2lm = getEmissiveLightmap(e2);
         final float e2ao = unpackAO(e2);
-        final boolean e2op = unpackOP(e2);
-        final boolean e2em = unpackEM(e2);
 
         final int e3 = cache.get(adjX, adjY, adjZ, faces[3]);
-        final int e3lm = getLightmap(e3);
+        final int e3lm = getEmissiveLightmap(e3);
         final float e3ao = unpackAO(e3);
-        final boolean e3op = unpackOP(e3);
-        final boolean e3em = unpackEM(e3);
 
-        // If neither edge of a corner is occluded, then use the light
+        // Vanilla reaches a diagonal corner when the block one step out from a side (in front of the face) lets light
+        // through: not view-blocking, or blocking no light. Upstream tested the side blocks themselves.
+        final boolean t0 = !unpackOP(cache.get(adjX, adjY, adjZ, faces[0], direction));
+        final boolean t1 = !unpackOP(cache.get(adjX, adjY, adjZ, faces[1], direction));
+        final boolean t2 = !unpackOP(cache.get(adjX, adjY, adjZ, faces[2], direction));
+        final boolean t3 = !unpackOP(cache.get(adjX, adjY, adjZ, faces[3], direction));
+
+        // A diagonal corner neither side reaches takes the first side's values, for all four corners, as vanilla does.
         final int c0lm;
         final float c0ao;
-        final boolean c0em;
 
-        if (e2op && e0op) {
+        if (!t2 && !t0) {
             c0lm = e0lm;
             c0ao = e0ao;
-            c0em = e0em;
         } else {
             int d0 = cache.get(adjX, adjY, adjZ, faces[0], faces[2]);
-            c0lm = getLightmap(d0);
+            c0lm = getEmissiveLightmap(d0);
             c0ao = unpackAO(d0);
-            c0em = unpackEM(d0);
         }
 
         final int c1lm;
         final float c1ao;
-        final boolean c1em;
 
-        if (e3op && e0op) {
+        if (!t3 && !t0) {
             c1lm = e0lm;
             c1ao = e0ao;
-            c1em = e0em;
         } else {
             int d1 = cache.get(adjX, adjY, adjZ, faces[0], faces[3]);
-            c1lm = getLightmap(d1);
+            c1lm = getEmissiveLightmap(d1);
             c1ao = unpackAO(d1);
-            c1em = unpackEM(d1);
         }
 
         final int c2lm;
         final float c2ao;
-        final boolean c2em;
 
-        if (e2op && e1op) {
-            // FIX: Use e1 instead of e0 to fix lighting errors in some directions
-            c2lm = e1lm;
-            c2ao = e1ao;
-            c2em = e1em;
+        if (!t2 && !t1) {
+            c2lm = e0lm;
+            c2ao = e0ao;
         } else {
             int d2 = cache.get(adjX, adjY, adjZ, faces[1], faces[2]);
-            c2lm = getLightmap(d2);
+            c2lm = getEmissiveLightmap(d2);
             c2ao = unpackAO(d2);
-            c2em = unpackEM(d2);
         }
 
         final int c3lm;
         final float c3ao;
-        final boolean c3em;
 
-        if (e3op && e1op) {
-            // FIX: Use e1 instead of e0 to fix lighting errors in some directions
-            c3lm = e1lm;
-            c3ao = e1ao;
-            c3em = e1em;
+        if (!t3 && !t1) {
+            c3lm = e0lm;
+            c3ao = e0ao;
         } else {
             int d3 = cache.get(adjX, adjY, adjZ, faces[1], faces[3]);
-            c3lm = getLightmap(d3);
+            c3lm = getEmissiveLightmap(d3);
             c3ao = unpackAO(d3);
-            c3em = unpackEM(d3);
         }
 
         float[] ao = this.ao;
@@ -141,12 +133,27 @@ class AoFaceData {
         ao[3] = (e3ao + e1ao + c3ao + caao) * 0.25f;
 
         int[] cb = this.lm;
-        cb[0] = calculateCornerBrightness(e3lm, e0lm, c1lm, calm, e3em, e0em, c1em, caem);
-        cb[1] = calculateCornerBrightness(e2lm, e0lm, c0lm, calm, e2em, e0em, c0em, caem);
-        cb[2] = calculateCornerBrightness(e2lm, e1lm, c2lm, calm, e2em, e1em, c2em, caem);
-        cb[3] = calculateCornerBrightness(e3lm, e1lm, c3lm, calm, e3em, e1em, c3em, caem);
+        cb[0] = blend(e3lm, e0lm, c1lm, calm);
+        cb[1] = blend(e2lm, e0lm, c0lm, calm);
+        cb[2] = blend(e2lm, e1lm, c2lm, calm);
+        cb[3] = blend(e3lm, e1lm, c3lm, calm);
 
         this.flags |= AoCompletionFlags.HAS_LIGHT_DATA;
+    }
+
+    /** Kora: vanilla's blend: a corner with no light at all takes the centre's, then the four are averaged. */
+    private static int blend(int a, int b, int c, int centre) {
+        if (a == 0) {
+            a = centre;
+        }
+        if (b == 0) {
+            b = centre;
+        }
+        if (c == 0) {
+            c = centre;
+        }
+
+        return ((a + b + c + centre) >> 2) & 0xFF00FF;
     }
 
     public void unpackLightData() {
@@ -195,48 +202,6 @@ class AoFaceData {
 
     private static float unpackBlockLight(int i) {
         return i & 0xFF;
-    }
-
-    private static int calculateCornerBrightness(int a, int b, int c, int d, boolean aem, boolean bem, boolean cem, boolean dem) {
-        // FIX: Normalize corner vectors correctly to the minimum non-zero value between each one to prevent
-        // strange issues
-        if ((a == 0) || (b == 0) || (c == 0) || (d == 0)) {
-            // Find the minimum value between all corners
-            final int min = minNonZero(minNonZero(a, b), minNonZero(c, d));
-
-            // Normalize the corner values
-            a = Math.max(a, min);
-            b = Math.max(b, min);
-            c = Math.max(c, min);
-            d = Math.max(d, min);
-        }
-
-        // FIX: Apply the fullbright lightmap from emissive blocks at the very end so it cannot influence
-        // the minimum lightmap and produce incorrect results (for example, sculk sensors in a dark room)
-        if (aem) {
-            a = LightDataAccess.FULL_BRIGHT;
-        }
-        if (bem) {
-            b = LightDataAccess.FULL_BRIGHT;
-        }
-        if (cem) {
-            c = LightDataAccess.FULL_BRIGHT;
-        }
-        if (dem) {
-            d = LightDataAccess.FULL_BRIGHT;
-        }
-
-        return ((a + b + c + d) >> 2) & 0xFF00FF;
-    }
-
-    private static int minNonZero(int a, int b) {
-        if (a == 0) {
-            return b;
-        } else if (b == 0) {
-            return a;
-        }
-
-        return Math.min(a, b);
     }
 
     public boolean hasLightData() {

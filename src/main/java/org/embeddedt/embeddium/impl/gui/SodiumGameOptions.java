@@ -94,8 +94,10 @@ public class SodiumGameOptions implements OptionStorage<SodiumGameOptions> {
 
         public boolean enableVignette = true;
 
-        @SerializedName("use_quad_normals_for_shading_v2")
-        public boolean useQuadNormalsForShading = true;
+        // Kora: off (renamed so configs written with upstream's default take it): vanilla shades a quad by its light
+        // face, not its normal.
+        @SerializedName("use_quad_normals_for_shading_kora")
+        public boolean useQuadNormalsForShading = false;
 
         public int chunkFadeInDuration = 0;
 

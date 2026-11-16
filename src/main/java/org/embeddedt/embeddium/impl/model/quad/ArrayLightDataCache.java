@@ -57,13 +57,9 @@ public class ArrayLightDataCache extends LightDataAccess {
             }
         }
 
-        // FIX: Do not apply AO from blocks that emit light
-        float ao;
-        if (lu == 0) {
-            ao = state.getShadeBrightness(world, pos);
-        } else {
-            ao = 1.0f;
-        }
+        // Kora: vanilla's shade for every block, light emitters included. Upstream's "FIX: Do not apply AO from blocks
+        // that emit light" left the faces beside emitters brighter than vanilla's (docs/PHASE1.md 3.1).
+        float ao = state.getShadeBrightness(world, pos);
 
         return packFC(fc) | packFO(fo) | packOP(op) | packEM(em) | packAO(ao) | packLU(lu) | packSL(sl) | packBL(bl);
     }

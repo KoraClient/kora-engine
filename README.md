@@ -85,7 +85,25 @@ The commits after the import hold every change; in short:
   - upstream's colour correction that makes a quad's colours vary bilinearly is off (`CELERITAS_BILINEAR_QUAD_COLOR`,
     not defined): vanilla's smooth lighting varies across a quad's two triangles;
   - globally rendered block entities (beacons, end gateways, structure blocks) are extracted once: vanilla's own
-    extraction already takes them from the level's set, so the engine extracts only its culled list.
+    extraction already takes them from the level's set, so the engine extracts only its culled list;
+  - smooth lighting is vanilla's (Phase 2; `AoFaceData`, `ArrayLightDataCache`, `LightDataAccess`, `BlockRenderer`,
+    `FluidRenderer`, `SodiumGameOptions`). Upstream's corrections to vanilla's ambient occlusion each change the look,
+    so the engine samples as `ModelBlockRenderer.AmbientOcclusionRenderStorage.calculate` does:
+    - a diagonal corner is reached through the block one step out from each side, not the side block itself
+      (upstream's fixes for MC-148689 and MC-12558);
+    - a corner neither side reaches takes the first side's values, for all four corners (upstream took the second
+      side's for two of them);
+    - a corner with no light takes the centre's light, not the darkest lit corner's;
+    - emissive blocks count as full bright before the four corners are averaged, not after;
+    - light emitters shade the faces beside them as any block does (upstream's "FIX: Do not apply AO from blocks that
+      emit light");
+    - the centre's light is the block in front of a cubic face even when that block is opaque;
+    - shades are stored on a 1/4095 scale, so vanilla's 0.2 and 1.0 come back exactly;
+  - quads aren't reoriented (upstream's fix for MC-138211), so they split along vanilla's diagonal, and a quad is
+    shaded by its light face, not its normal (`use_quad_normals_for_shading_kora`, off);
+  - fluids are lit flat, as vanilla always lights them (upstream smooth-lit water with AO on), with the level's shade
+    for each face: upstream drew a fluid's bottom face at full brightness where vanilla's is half, and in dimensions
+    with constant ambient light it multiplied the sides by a further 0.9.
 - **Fixed for 1.21.11:** the block atlas's texture is looked up by its location (`TextureAtlas.LOCATION_BLOCKS`), not
   by 26.1's atlas id, which registered an empty texture; the section buffer pool's mixin is gone (1.21.11's pool is an
   `ArrayDeque`, which takes no buffers, where 26.1's `ArrayBlockingQueue` refused a capacity of zero).

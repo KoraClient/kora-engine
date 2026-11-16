@@ -301,11 +301,10 @@ public class FluidRenderer {
 
         final ModelQuadViewMutable quad = this.quad;
 
-        LightMode lightMode = isWater && this.useAmbientOcclusion ? LightMode.SMOOTH : LightMode.FLAT;
+        // Kora: fluids lit flat, as vanilla's LiquidBlockRenderer always does (upstream smooth-lit water with AO on).
+        LightMode lightMode = LightMode.FLAT;
         LightPipeline lighter = this.lighters.getLighter(lightMode);
-        boolean flatLight = lightMode == LightMode.FLAT;
-
-        boolean disableAo = false;
+        boolean flatLight = true;
 
         if (!sfUp && this.isSideExposed(world, posX, posY, posZ, Direction.UP, Math.min(Math.min(northWestHeight, southWestHeight), Math.min(southEastHeight, northEastHeight)))) {
             northWestHeight -= EPSILON;
@@ -382,7 +381,7 @@ public class FluidRenderer {
                 setVertex(quad, 3, 1.0F, northEastHeight, 0.0f, u4, v4);
             }
 
-            this.updateQuad(quad, world, blockPos, lighter, ModelQuadFacing.POS_Y, 1.0F, colorProvider, fluidState, flatLight);
+            this.updateQuad(quad, world, blockPos, lighter, ModelQuadFacing.POS_Y, world.getShade(Direction.UP, true), colorProvider, fluidState, flatLight);
             this.writeQuad(meshBuilder, material, offset, quad, facing, false, ctx);
 
             if (fluidState.shouldRenderBackwardUpFace(world, this.scratchPos.set(posX, posY + 1, posZ))) {
@@ -409,7 +408,8 @@ public class FluidRenderer {
 
             quad.setFlags(ModelQuadFlags.IS_VANILLA_SHADED | ModelQuadFlags.IS_PARALLEL);
 
-            this.updateQuad(quad, world, blockPos, lighter, ModelQuadFacing.NEG_Y, 1.0F, colorProvider, fluidState, flatLight);
+            // Kora: vanilla shades a fluid's bottom face with the level's shade for DOWN (half bright in the overworld).
+            this.updateQuad(quad, world, blockPos, lighter, ModelQuadFacing.NEG_Y, world.getShade(Direction.DOWN, true), colorProvider, fluidState, flatLight);
             this.writeQuad(meshBuilder, material, offset, quad, ModelQuadFacing.NEG_Y, false, ctx);
 
         }
@@ -508,15 +508,9 @@ public class FluidRenderer {
                 setVertex(quad, 2, x1, yOffset, z1, u1, v3);
                 setVertex(quad, 3, x1, c1, z1, u1, v1);
 
-                float br;
-
-                if (disableAo) {
-                    br = 1.0f;
-                } else if (dir.getAxis() == Direction.Axis.Z) {
-                    br = 0.8f;
-                } else {
-                    br = 0.6f;
-                }
+                // Kora: the level's shades, as vanilla's LiquidBlockRenderer takes them: NORTH's for both Z sides,
+                // WEST's for both X sides.
+                float br = world.getShade(dir.getAxis() == Direction.Axis.Z ? Direction.NORTH : Direction.WEST, true);
 
                 ModelQuadFacing facing = ModernQuadFacing.fromDirection(dir);
 
@@ -557,6 +551,9 @@ public class FluidRenderer {
             // with the bottom face shifted down one block
             int y = dir == ModelQuadFacing.NEG_Y ? pos.getY() - 1 : pos.getY();
             Arrays.fill(light.lm, this.getFluidLightmap(pos.getX(), y, pos.getZ()));
+            // Kora: the face's whole shade is the brightness passed in (vanilla's), not the flat pipeline's
+            // unshaded diffuse on top of it (0.9 in dimensions with constant ambient light).
+            Arrays.fill(light.br, 1.0f);
         }
 
         colorProvider.getColors(world, pos, fluidState, quad, this.quadColors);

@@ -91,7 +91,9 @@ public class BlockRenderer {
      * @param buffers the buffer to output geometry to
      */
     public void renderModel(BlockRenderContext ctx, ChunkBuildBuffers buffers) {
-        int defaultQuadRenderingFlags = USE_ALL_THINGS;
+        // Kora: no reorienting (upstream's fix for MC-138211): vanilla splits every quad along the same diagonal, and
+        // smooth lighting shows which one.
+        int defaultQuadRenderingFlags = USE_ALL_THINGS & ~USE_REORIENTING;
 
         if (!isRenderPassOptEnabled) {
             defaultQuadRenderingFlags &= ~USE_RENDER_PASS_OPTIMIZATION;

@@ -106,14 +106,16 @@ public abstract class LightDataAccess {
         return (word >>> 8) & 0xF;
     }
 
+    // Kora: on a 1/4095 scale, rounded, so vanilla's two shades (0.2 and 1.0) come back exactly; upstream's truncated
+    // 1/4096 scale gave 0.19995 for 0.2.
     public static int packAO(float ao) {
-        int aoi = (int) (ao * 4096.0f);
+        int aoi = Math.round(ao * 4095.0f);
         return (aoi & 0xFFFF) << 12;
     }
 
     public static float unpackAO(int word) {
         int aoi = (word >>> 12) & 0xFFFF;
-        return aoi * (1.0f / 4096.0f);
+        return aoi / 4095.0f;
     }
 
     public static int packEM(boolean emissive) {
