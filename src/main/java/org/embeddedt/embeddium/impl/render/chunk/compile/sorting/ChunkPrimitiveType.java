@@ -47,6 +47,16 @@ public interface ChunkPrimitiveType {
      */
     void generateSortedIndexBuffer(ByteBuffer indexBuffer, int numPrimitives, @Nullable SortState chunkData, float x, float y, float z);
 
+    /**
+     * Kora: an index buffer for primitives grouped one after another (a section's translucent quads grouped by facing),
+     * each group's primitives in vertex order and their indices counted from the group's first vertex, since each group
+     * is drawn with its own base vertex.
+     *
+     * @param indexBuffer a buffer of {@link #getIndexBufferSize(int)} for all the groups' primitives together
+     * @param groupPrimitives the number of primitives in each group, in drawing order
+     */
+    void generateGroupedIndexBuffer(ByteBuffer indexBuffer, int[] groupPrimitives);
+
     default List<String> getDefines() {
         return List.of();
     }

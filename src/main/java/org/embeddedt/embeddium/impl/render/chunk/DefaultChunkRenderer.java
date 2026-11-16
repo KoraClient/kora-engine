@@ -151,7 +151,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
             long timestamp = System.nanoTime();
 
-            useBlockFaceCulling = useBlockFaceCulling && !renderPass.isSorted();
+            // Kora: sorted passes cull by facing too, for the sections grouped by facing (ChunkBuildBuffers).
             var cacheParams = this.batchCacheParams(useBlockFaceCulling, this.getRenderView());
 
             for (int listIndex = 0; listIndex < listCount; listIndex++) {

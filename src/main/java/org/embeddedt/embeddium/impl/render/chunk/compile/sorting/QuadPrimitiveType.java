@@ -49,6 +49,28 @@ public final class QuadPrimitiveType implements ChunkPrimitiveType {
         }
     }
 
+    @Override
+    public void generateGroupedIndexBuffer(ByteBuffer indexBuffer, int[] groupPrimitives) {
+        int total = 0;
+
+        for (int count : groupPrimitives) {
+            total += count;
+        }
+
+        if (indexBuffer.capacity() < getIndexBufferSize(total)) {
+            throw new IllegalStateException("Given index buffer has length " + indexBuffer.capacity() + " but we need " + getIndexBufferSize(total));
+        }
+
+        long ptr = LWJGL.memAddress(indexBuffer);
+        int primitiveIndex = 0;
+
+        for (int count : groupPrimitives) {
+            for (int quad = 0; quad < count; quad++) {
+                this.writePrimitive(ptr, primitiveIndex++, quad);
+            }
+        }
+    }
+
     /** writes the indices of the given quad as the primitive at the given position */
     private void writePrimitive(long ptr, int primitiveIndex, int quad) {
         int indexOffset = primitiveIndex * this.getIndexBufferElementsPerPrimitive();

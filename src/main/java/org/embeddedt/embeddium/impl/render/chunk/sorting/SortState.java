@@ -43,8 +43,13 @@ public sealed interface SortState {
         }
     }
 
-    /** One camera-independent order, computed once during meshing */
-    record Static(int[] order) implements SortState {
+    /**
+     * One camera-independent order, computed once during meshing. Kora: {@code parallel} when every quad shares one
+     * normal up to its sign, so the order is only "each facing's quads in this order", and a section's quads can be
+     * grouped by facing and culled per facing like opaque geometry (ChunkBuildBuffers): the front-facing quads of the
+     * two opposite facings lie on opposite sides of the camera's plane, so no pixel takes both.
+     */
+    record Static(int[] order, boolean parallel) implements SortState {
         @Override
         public int debugIndex() {
             return 1;

@@ -104,6 +104,13 @@ The commits after the import hold every change; in short:
   - fluids are lit flat, as vanilla always lights them (upstream smooth-lit water with AO on), with the level's shade
     for each face: upstream drew a fluid's bottom face at full brightness where vanilla's is half, and in dimensions
     with constant ambient light it multiplied the sides by a further 0.9.
+- **Translucent faces that turn away from the camera are left out** (Phase 2; `ChunkBuildBuffers`, `SortState`,
+  `TranslucentQuadRecorder`, `ChunkMeshBufferBuilder`, `ChunkPrimitiveType`, `QuadPrimitiveType`, `BatchAssembler`,
+  `DefaultChunkRenderer`). Upstream drew every translucent quad and let the GPU discard the back-facing ones after
+  shading their vertices, for example a water surface's downward copy, which shows only from below. A section whose
+  quads need no camera-dependent order, which is any order or one order per facing for parallel quads, is now meshed
+  with its quads grouped by facing. Within a facing the order is kept. The sorted pass then culls facings as the opaque
+  passes do. Sections that need their sorted order are drawn as before.
 - **Fixed for 1.21.11:** the block atlas's texture is looked up by its location (`TextureAtlas.LOCATION_BLOCKS`), not
   by 26.1's atlas id, which registered an empty texture; the section buffer pool's mixin is gone (1.21.11's pool is an
   `ArrayDeque`, which takes no buffers, where 26.1's `ArrayBlockingQueue` refused a capacity of zero).

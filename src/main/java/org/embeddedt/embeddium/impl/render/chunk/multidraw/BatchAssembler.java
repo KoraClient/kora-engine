@@ -55,11 +55,12 @@ public final class BatchAssembler {
         var primitiveType = storage.getPrimitiveType();
 
         if (pass.isSorted()) {
-            // Sorted passes keep the FULL layout: real per-facing index offsets, so no merging is possible, and no
-            // culling is applied. In practice only UNASSIGNED is ever populated.
+            // Sorted passes keep the FULL layout: real per-facing index offsets, so no merging is possible.
             // We need one command per section count and facing.
+            // Kora: sections whose quads need no camera-dependent order are grouped by facing (ChunkBuildBuffers), so
+            // facings that turn away from the camera are culled as for opaque geometry; the rest are UNASSIGNED.
             var batch = createBatch(sectionCount * ModelQuadFacing.COUNT);
-            fillSorted(batch, storage, sections, sectionCount, reverse, primitiveType);
+            fillSorted(batch, region, storage, sections, sectionCount, reverse, primitiveType, useBlockFaceCulling ? camera : null);
             return batch;
         }
 
@@ -438,12 +439,16 @@ public final class BatchAssembler {
     }
 
     /**
-     * Sorted pass: FULL layout, one command per populated facing, real index offsets, no culling.
+     * Sorted pass: FULL layout, one command per populated facing, real index offsets. Kora: with a camera, the facings
+     * that turn away from it are left out, as {@link #getVisibleFaces} decides for opaque geometry (UNASSIGNED is always
+     * drawn).
      */
     private static void fillSorted(MultiDrawBatch batch,
+                                   RenderRegion region,
                                    SectionRenderDataStorage storage,
                                    byte[] sections, int sectionCount, boolean reverse,
-                                   ChunkPrimitiveType primitiveType) {
+                                   ChunkPrimitiveType primitiveType,
+                                   CameraTransform camera) {
         final long pBase = storage.getRowBasePointer();
         final long stride = SectionRenderDataUnsafe.Strategy.FULL.getStride();
 
@@ -451,9 +456,19 @@ public final class BatchAssembler {
         final int step = reverse ? -1 : 1;
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
-            long pMeshData = pBase + ((sections[cursor] & 0xFF) * stride);
+            int sectionIndex = sections[cursor] & 0xFF;
+            long pMeshData = pBase + (sectionIndex * stride);
+
+            int mask = camera == null ? -1 : getVisibleFaces(camera.intX, camera.intY, camera.intZ,
+                    region.getChunkX() + LocalSectionIndex.unpackX(sectionIndex),
+                    region.getChunkY() + LocalSectionIndex.unpackY(sectionIndex),
+                    region.getChunkZ() + LocalSectionIndex.unpackZ(sectionIndex));
 
             for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+                if ((mask & (1 << facing)) == 0) {
+                    continue;
+                }
+
                 // Unconditionally append; it skips empty commands automatically.
                 batch.appendDrawCommand(
                         SectionRenderDataUnsafe.Strategy.FULL.getVertexOffset(pMeshData, facing),

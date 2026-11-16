@@ -149,6 +149,11 @@ public class TranslucentQuadRecorder {
         currentVertex = i;
     }
 
+    /** Kora: each recorded quad's facing (ModelQuadFacing ordinals), for grouping a section's quads by facing. */
+    public byte[] facings() {
+        return quadFacings.toByteArray();
+    }
+
     public QuadSet toQuadSet() {
         return new QuadSet(quadCenters.size() / 3, quadCenters.toFloatArray(), quadBounds.toFloatArray(),
                 quadNormals.toFloatArray(), quadDots.toFloatArray(), quadFacings.toByteArray());

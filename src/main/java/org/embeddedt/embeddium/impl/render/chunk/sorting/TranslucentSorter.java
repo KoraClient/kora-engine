@@ -143,14 +143,14 @@ public final class TranslucentSorter {
 
         if (allParallel) {
             // parallel but spread over several planes: the order cannot change, so sort once and keep only the result
-            return new SortState.Static(sortNormalRelative(quads.centers(), quadCount, nx, ny, nz, flipped));
+            return new SortState.Static(sortNormalRelative(quads.centers(), quadCount, nx, ny, nz, flipped), true);
         }
 
         if (quadCount <= MAX_TOPO_QUADS) {
             int[] order = topologicalOrder(quads);
 
             if (order != null) {
-                return new SortState.Static(order);
+                return new SortState.Static(order, false);
             }
         }
 

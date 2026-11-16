@@ -81,6 +81,11 @@ public class ChunkMeshBufferBuilder {
         return this.analyzer != null ? this.analyzer.getSortState() : null;
     }
 
+    /** Kora: each quad's facing when the buffer records quads for sorting, else null. */
+    public byte @Nullable [] getQuadFacings() {
+        return this.analyzer != null ? this.analyzer.facings() : null;
+    }
+
     public void resetSortState() {
         if (this.analyzer != null) {
             this.analyzer.clear();

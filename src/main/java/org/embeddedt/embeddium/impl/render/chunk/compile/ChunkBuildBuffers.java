@@ -13,6 +13,7 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.common.util.NativeBuffer;
 import org.embeddedt.embeddium.impl.render.chunk.sorting.SortState;
+import org.embeddedt.embeddium.impl.render.chunk.vertex.builder.ChunkMeshBufferBuilder;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
 
 import java.nio.ByteBuffer;
@@ -25,6 +26,8 @@ import java.util.*;
  */
 public final class ChunkBuildBuffers {
     private static final ModelQuadFacing[] ONLY_UNASSIGNED = new ModelQuadFacing[] { ModelQuadFacing.UNASSIGNED };
+    /** Kora: {@code -Dkora.engine.translucentFacings=false} keeps every translucent quad unassigned, as upstream does. */
+    private static final boolean GROUP_TRANSLUCENT_BY_FACING = !"false".equals(System.getProperty("kora.engine.translucentFacings"));
     private final Reference2ReferenceOpenHashMap<TerrainRenderPass, BakedChunkModelBuilder> builders = new Reference2ReferenceOpenHashMap<>();
 
     private final RenderPassConfiguration<?> renderPassConfiguration;
@@ -94,6 +97,14 @@ public final class ChunkBuildBuffers {
         ModelQuadFacing[] facingsToUpload = pass.isSorted() ? ONLY_UNASSIGNED : ModelQuadFacing.VALUES;
         SortState sortState = pass.isSorted() ? builder.getVertexBuffer(ModelQuadFacing.UNASSIGNED).getSortState() : null;
 
+        if (pass.isSorted()) {
+            var grouped = this.createFacingGroupedMesh(pass, builder.getVertexBuffer(ModelQuadFacing.UNASSIGNED), sortState);
+
+            if (grouped != null) {
+                return grouped;
+            }
+        }
+
         for (ModelQuadFacing facing : facingsToUpload) {
             var buffer = builder.getVertexBuffer(facing);
 
@@ -137,6 +148,85 @@ public final class ChunkBuildBuffers {
         }
 
         // Uncompacted: the consumer needs the sorting level before it throws away the data behind it.
+        return new BuiltSectionMeshParts(mergedBuffer, mergedIndexBuffer, sortState, vertexRanges);
+    }
+
+    /**
+     * Kora: a sorted pass's quads grouped by facing, so the draw can leave out the facings that turn away from the camera
+     * as it does for opaque geometry (BatchAssembler.fillSorted). Sodium leaves those out; the engine drew them all, and
+     * the GPU shaded their vertices only to discard them: a water surface's downward copy, which shows only from below,
+     * is half the translucent quads of a sea seen from above.
+     * <p>
+     * Only for sections whose quads need no camera-dependent order: any order ({@link SortState#NONE}), or one order
+     * per facing ({@link SortState.Static#parallel()}: within each facing the order is kept, and the front-facing quads
+     * of two opposite facings are on opposite sides of the camera, never on the same pixel). Quads whose normal isn't
+     * along an axis stay unassigned, which is always drawn. Each facing's vertices are contiguous and its indices count
+     * from its own first vertex, the layout the sorted pass's storage keeps per facing.
+     *
+     * @return the mesh, or null when the section needs its sorted order or has nothing to group
+     */
+    private BuiltSectionMeshParts createFacingGroupedMesh(TerrainRenderPass pass, ChunkMeshBufferBuilder buffer, SortState sortState) {
+        if (!GROUP_TRANSLUCENT_BY_FACING || buffer.isEmpty()) {
+            return null;
+        }
+
+        int[] order;
+
+        if (sortState == SortState.NONE) {
+            order = null;
+        } else if (sortState instanceof SortState.Static staticState && staticState.parallel()) {
+            order = staticState.order();
+        } else {
+            return null;
+        }
+
+        byte[] facings = buffer.getQuadFacings();
+        var primitiveType = renderPassConfiguration.getPrimitiveTypeForPass(pass);
+        int quadCount = buffer.count() / primitiveType.getVerticesPerPrimitive();
+
+        if (facings == null || facings.length != quadCount || (order != null && order.length != quadCount)) {
+            return null;
+        }
+
+        int[] counts = new int[ModelQuadFacing.COUNT];
+
+        for (byte facing : facings) {
+            counts[facing]++;
+        }
+
+        if (counts[ModelQuadFacing.UNASSIGNED.ordinal()] == quadCount) {
+            return null;
+        }
+
+        int bytesPerQuad = renderPassConfiguration.getVertexTypeForPass(pass).getLayout().bytesPerPrimitive(primitiveType);
+        int[] next = new int[ModelQuadFacing.COUNT];
+        var vertexRanges = new EnumMap<ModelQuadFacing, VertexRange>(ModelQuadFacing.class);
+        int quadStart = 0;
+
+        for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+            next[facing] = quadStart;
+
+            if (counts[facing] > 0) {
+                vertexRanges.put(ModelQuadFacing.VALUES[facing], new VertexRange(quadStart * primitiveType.getVerticesPerPrimitive(),
+                        counts[facing] * primitiveType.getVerticesPerPrimitive()));
+            }
+
+            quadStart += counts[facing];
+        }
+
+        var source = buffer.slice();
+        var mergedBuffer = new NativeBuffer(quadCount * bytesPerQuad);
+        var merged = mergedBuffer.getDirectBuffer();
+
+        for (int i = 0; i < quadCount; i++) {
+            int quad = order != null ? order[i] : i;
+            int to = next[facings[quad]]++;
+            merged.put(to * bytesPerQuad, source, quad * bytesPerQuad, bytesPerQuad);
+        }
+
+        var mergedIndexBuffer = new NativeBuffer(primitiveType.getIndexBufferSize(quadCount));
+        primitiveType.generateGroupedIndexBuffer(mergedIndexBuffer.getDirectBuffer(), counts);
+
         return new BuiltSectionMeshParts(mergedBuffer, mergedIndexBuffer, sortState, vertexRanges);
     }
 
