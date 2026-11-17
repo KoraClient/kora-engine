@@ -191,15 +191,31 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         var blocksAtlas = this.minecraft.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
         var sections = this.celeritas$emptySections;
         if (sections == null || sections.textureView() != blocksAtlas) {
-            sections = new ChunkSectionsToRender(blocksAtlas, new EnumMap<>(ChunkSectionLayer.class), 0, new GpuBufferSlice[0]);
+            // Kora: an empty draw list for every layer, so vanilla's renderGroup can run on it (below) and draw nothing.
+            var draws = new EnumMap<ChunkSectionLayer, java.util.List<com.mojang.blaze3d.systems.RenderPass.Draw<GpuBufferSlice[]>>>(ChunkSectionLayer.class);
+            for (ChunkSectionLayer layer : ChunkSectionLayer.values()) {
+                draws.put(layer, java.util.List.of());
+            }
+            sections = new ChunkSectionsToRender(blocksAtlas, draws, 0, new GpuBufferSlice[0]);
             this.celeritas$emptySections = sections;
         }
         return sections;
     }
 
+
     // Kora: on Fabric the main pass's lambda keeps its intermediary name (lambda$addMainPass$0 on 26.1's Mojang names).
     @Redirect(method = "method_62214", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;renderGroup(Lnet/minecraft/client/renderer/chunk/ChunkSectionLayerGroup;Lcom/mojang/blaze3d/textures/GpuSampler;)V"))
     private void renderChunksWithCeleritas(ChunkSectionsToRender sectionsToRender, ChunkSectionLayerGroup group, GpuSampler terrainSampler) {
+        // Kora: mods that inject into renderGroup must still see the call this redirect replaces. Distant Horizons draws
+        // its fade between its far terrain and the real chunks at the head of the translucent and tripwire groups;
+        // without it, its far terrain showed over near chunks at the edge of the render distance (docs/PHASE1.md 3.4).
+        // With such a mod loaded, vanilla's renderGroup runs first on the empty list: their injections run where they do
+        // in vanilla, and vanilla's own body opens and closes a render pass and draws nothing. Without one it isn't
+        // called, since it allocates a render pass and a label each time.
+        if (org.embeddedt.embeddium.impl.util.KoraFlags.CALL_RENDER_GROUP) {
+            sectionsToRender.renderGroup(group, terrainSampler);
+        }
+
         RenderDevice.enterManagedCode();
         var cameraPos = this.levelRenderState.cameraRenderState.pos;
         PostmodernRenderPassConfigurationBuilder.PostmodernPipeline.vanillaTerrainSampler = terrainSampler;

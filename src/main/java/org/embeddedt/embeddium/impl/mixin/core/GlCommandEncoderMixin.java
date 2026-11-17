@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 
 import java.util.function.Supplier;
 
@@ -69,19 +69,13 @@ public abstract class GlCommandEncoderMixin implements CeleritasCommandEncoder {
         this.lastPipeline = null;
     }
 
-    /**
-     * Kora: the terrain's targets stay bound when the terrain ends, as Kora's own RenderPassFramebufferMixin keeps
-     * vanilla's passes' (Kora's FramebufferBinds): the next pass on the same target then binds nothing, since
-     * GlStateManager skips binding what's bound. {@code -Dkora.fbo=false} binds framebuffer 0 as vanilla does.
-     */
-    @Unique
-    private static final boolean CELERITAS$KEEP_FRAMEBUFFER = !"false".equals(System.getProperty("kora.fbo"));
-
-    // As GlCommandEncoder.finishRenderPass, which closing the GlRenderPass calls.
+    // As GlCommandEncoder.finishRenderPass, which closing the GlRenderPass calls. Kora: the terrain's targets stay bound
+    // when the terrain ends, as Kora's own RenderPassFramebufferMixin keeps vanilla's passes' (Kora's FramebufferBinds):
+    // the next pass on the same target then binds nothing, since GlStateManager skips binding what's bound (KoraFlags).
     @Override
     public void celeritas$endTarget() {
         this.inRenderPass = false;
-        GlStateManager._glBindFramebuffer(36160, CELERITAS$KEEP_FRAMEBUFFER ? GlStateManager.getFrameBuffer(36009) : 0);
+        GlStateManager._glBindFramebuffer(36160, KoraFlags.KEEP_FRAMEBUFFER ? GlStateManager.getFrameBuffer(36009) : 0);
         this.device.debugLabels().popDebugGroup();
     }
 }

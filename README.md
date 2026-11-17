@@ -111,6 +111,14 @@ The commits after the import hold every change; in short:
   quads need no camera-dependent order, which is any order or one order per facing for parallel quads, is now meshed
   with its quads grouped by facing. Within a facing the order is kept. The sorted pass then culls facings as the opaque
   passes do. Sections that need their sorted order are drawn as before.
+- **Mods that hook vanilla's section draw still see it** (Phase 2; `LevelRendererMixin`, `util/KoraFlags`). The engine
+  draws terrain in place of the main pass's calls to `ChunkSectionsToRender.renderGroup`, so mods injected into that
+  method never ran. Distant Horizons draws its fade between its far terrain and the real chunks at the head of the
+  translucent and tripwire groups, and without it its far terrain showed over near chunks at the edge of the render
+  distance. With Distant Horizons loaded, vanilla's renderGroup now runs on the engine's empty section list, which has
+  an empty draw list for every layer, just before the engine draws each group. Without it the call is skipped, since
+  it allocates. The engine's switches live in `util/KoraFlags`, not in the mixins: a static field with an initializer
+  in a mixin that also has instance field initializers made Mixin drop the instance ones.
 - **Fixed for 1.21.11:** the block atlas's texture is looked up by its location (`TextureAtlas.LOCATION_BLOCKS`), not
   by 26.1's atlas id, which registered an empty texture; the section buffer pool's mixin is gone (1.21.11's pool is an
   `ArrayDeque`, which takes no buffers, where 26.1's `ArrayBlockingQueue` refused a capacity of zero).
