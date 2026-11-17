@@ -130,6 +130,18 @@ The commits after the import hold every change; in short:
   quads need no camera-dependent order, which is any order or one order per facing for parallel quads, is now meshed
   with its quads grouped by facing. Within a facing the order is kept. The sorted pass then culls facings as the opaque
   passes do. Sections that need their sorted order are drawn as before.
+- **Animated textures drawn only when seen, on 1.21.11** (Phase 2; `api/render/texture/SpriteUtil`,
+  `render/texture/`, `mixin/features/textures/animations/tracking/`). The option `animate_only_visible_textures` (on by
+  default) did nothing: upstream's tracking mixins are in its `modern_java` source set, which the import doesn't bring
+  over, and `SpriteUtil` was left with stubs, so no section recorded its animated sprites and vanilla drew every
+  animated sprite into its atlas on every tick. 1.21.11 animates sprites on the GPU (`TextureAtlas.cycleAnimationFrames`:
+  a render pass per mip level, a draw per sprite whose frame changed and per interpolated sprite), so the port is new
+  code in upstream's design: `SpriteUtil` marks a sprite as seen, the visible sections' sprites are marked every frame
+  (upstream's sprite ticker), and so is any sprite whose coordinates are read (`getU0`, `getU`), looked up by name
+  (`TextureAtlas.getSprite`), or drawn as a baked quad outside the terrain (`ItemRenderer.renderQuadList`,
+  `ModelBlockRenderer`). Every animation still ticks as vanilla's, so its frame is vanilla's; one nothing marked since
+  the last tick skips only its draw into the atlas, and is drawn at the first tick after it is seen again. Upstream
+  (CPU uploads before 1.21.11) kept the frame counters the same way.
 - **Mods that hook vanilla's section draw still see it** (Phase 2; `LevelRendererMixin`, `util/KoraFlags`). The engine
   draws terrain in place of the main pass's calls to `ChunkSectionsToRender.renderGroup`, so mods injected into that
   method never ran. Distant Horizons draws its fade between its far terrain and the real chunks at the head of the
