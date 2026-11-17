@@ -19,6 +19,8 @@ public final class Viewport {
     private final Vector3i blockCoords;
 
     private @Nullable Matrix4fc vpMatrix;
+    // Kora: this viewport's own copy of the view-projection matrix, which set refills (allocated once, on first use).
+    private @Nullable Matrix4f vpMatrixCopy;
 
     public Viewport(Frustum frustum, Vector3d position) {
         this(frustum, position, null);
@@ -28,7 +30,7 @@ public final class Viewport {
         this.frustum = frustum;
         this.transform = new CameraTransform(position.x, position.y, position.z);
 
-        this.vpMatrix = vpMatrix == null ? null : new Matrix4f(vpMatrix);
+        this.vpMatrix = vpMatrix == null ? null : (this.vpMatrixCopy = new Matrix4f(vpMatrix));
 
         this.chunkCoords = new Vector3i(
                 PositionUtil.posToSectionCoord(position.x),
@@ -40,12 +42,20 @@ public final class Viewport {
     }
 
     /**
-     * Kora: refills this viewport for a new frame (no view-projection matrix), as the two-argument constructor builds it.
+     * Kora: refills this viewport for a new frame, as the three-argument constructor builds it. The matrix is copied into
+     * the viewport's own, so a refill allocates nothing.
      */
-    public Viewport set(Frustum frustum, double x, double y, double z) {
+    public Viewport set(Frustum frustum, double x, double y, double z, @Nullable Matrix4fc vpMatrix) {
         this.frustum = frustum;
         this.transform.set(x, y, z);
-        this.vpMatrix = null;
+        if (vpMatrix == null) {
+            this.vpMatrix = null;
+        } else {
+            if (this.vpMatrixCopy == null) {
+                this.vpMatrixCopy = new Matrix4f();
+            }
+            this.vpMatrix = this.vpMatrixCopy.set(vpMatrix);
+        }
         this.chunkCoords.set(PositionUtil.posToSectionCoord(x), PositionUtil.posToSectionCoord(y), PositionUtil.posToSectionCoord(z));
         // As the constructor's Vector3i(x, y, z, RoundingMode.FLOOR) rounds (JOML has no rounding set on 1.10).
         this.blockCoords.set((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));

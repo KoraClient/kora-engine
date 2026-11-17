@@ -132,7 +132,19 @@ public class OcclusionCuller {
         this.minSectionY = minSectionY;
         this.maxSectionY = maxSectionY;
         this.rasterOccluder = rasterOcclusion ? new RasterOccluder() : null;
+
+        if (rasterOcclusion && RASTER_FULL_PASS) {
+            this.rasterBudget.pin(RasterBudget.UNBOUNDED);
+        }
     }
+
+    /**
+     * Kora: with the raster on (the options file's {@code use_raster_occlusion_culling}),
+     * {@code -Dkora.engine.rasterFullPass=true} holds its budget at a full pass, so every section with something to draw
+     * is tested, near or far. A Phase 2 experiment: what the raster can leave out at most, against Polydium's occlusion
+     * culling (docs/PHASE2.md 5).
+     */
+    private static final boolean RASTER_FULL_PASS = "true".equals(System.getProperty("kora.engine.rasterFullPass"));
 
     /**
      * Search the current lattice and report each reached section to

@@ -189,5 +189,10 @@ The commits after the import hold every change; in short:
   (the fallback staging buffer instead of persistent mapped buffers, and so on); Kora's `-Dkora.gl.context=3.3` asks for
   vanilla's 3.3 context to go with it. Without them, Kora asks for the newest context (4.6 down to 3.3) and the engine
   uses what the driver has.
+- **The raster occlusion culling gets its matrix** (Phase 2, docs/PHASE2.md 1): upstream's 26.1 code builds the viewport
+  without the frustum's view-projection matrix, so the raster (`use_raster_occlusion_culling`, off by default) never
+  ran. `FrustumMixin` now hands over vanilla's `Frustum.matrix`, which `Viewport` copies into its own matrix on each
+  refill, so nothing is allocated. `-Dkora.engine.rasterFullPass=true` holds the raster's budget at a full pass
+  (`OcclusionCuller`), to count what it can leave out.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.
