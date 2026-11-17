@@ -1,12 +1,12 @@
 package org.embeddedt.embeddium.impl.world.biome;
 
-import org.embeddedt.embeddium.impl.common.util.MathUtil;
 import org.embeddedt.embeddium.impl.world.BiomeSeedProvider;
 import org.embeddedt.embeddium.impl.world.WorldSlice;
 import org.embeddedt.embeddium.impl.world.cloned.ChunkRenderContext;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.util.LinearCongruentialGenerator;
 import net.minecraft.util.Mth;
@@ -59,6 +59,32 @@ public class BiomeSlice {
             for (int sectionY = 0; sectionY < 3; sectionY++) {
                 for (int sectionZ = 0; sectionZ < 3; sectionZ++) {
                     this.copySectionBiomeData(context, sectionX, sectionY, sectionZ, defaultValue);
+                }
+            }
+        }
+
+        // Kora: vanilla clamps a lookup's height to the world (ChunkAccess.getNoiseBiome), so above the top section and
+        // below the bottom one it finds the nearest layer of biomes in the world; upstream found plains there. The fuzz
+        // at biome borders reaches a quart up, and the world's top and bottom two blocks could take plains' colors.
+        int originY = context.getOrigin().y();
+
+        if (world.isOutsideBuildHeight(SectionPos.sectionToBlockCoord(originY + 1))) {
+            this.copyBiomeLayer(7, 8);
+        }
+
+        if (world.isOutsideBuildHeight(SectionPos.sectionToBlockCoord(originY - 1))) {
+            this.copyBiomeLayer(4, 0);
+        }
+    }
+
+    /** Kora: the layer of biomes at {@code fromY} copied into the four layers from {@code toY} (a section outside the world). */
+    private void copyBiomeLayer(int fromY, int toY) {
+        for (int x = 0; x < SIZE; x++) {
+            for (int z = 0; z < SIZE; z++) {
+                var biome = this.biomes[dataArrayIndex(x, fromY, z)];
+
+                for (int y = toY; y < toY + 4; y++) {
+                    this.biomes[dataArrayIndex(x, y, z)] = biome;
                 }
             }
         }
@@ -181,11 +207,14 @@ public class BiomeSlice {
         int intY = QuartPos.fromBlock(y);
         int intZ = QuartPos.fromBlock(z);
 
-        float fracX = QuartPos.quartLocal(x) * 0.25f;
-        float fracY = QuartPos.quartLocal(y) * 0.25f;
-        float fracZ = QuartPos.quartLocal(z) * 0.25f;
+        // Kora: in doubles, and summed z, y, x, as vanilla's BiomeManager.getFiddledDistance does, so the pick is
+        // vanilla's by construction. Upstream's floats could only differ where two cells are nearly as close; the
+        // biome check (tools/engine/CheckBiomes.java) found no such block in 4.7 million lookups.
+        double fracX = QuartPos.quartLocal(x) * 0.25;
+        double fracY = QuartPos.quartLocal(y) * 0.25;
+        double fracZ = QuartPos.quartLocal(z) * 0.25;
 
-        float closestDistance = Float.POSITIVE_INFINITY;
+        double closestDistance = Double.POSITIVE_INFINITY;
         int closestArrayIndex = 0;
 
         // Find the closest Voronoi cell to the given world coordinate
@@ -200,21 +229,17 @@ public class BiomeSlice {
             int adjIntY = intY + (dirY ? 1 : 0);
             int adjIntZ = intZ + (dirZ ? 1 : 0);
 
-            float adjFracX = fracX - (dirX ? 1.0f : 0.0f);
-            float adjFracY = fracY - (dirY ? 1.0f : 0.0f);
-            float adjFracZ = fracZ - (dirZ ? 1.0f : 0.0f);
+            double adjFracX = dirX ? fracX - 1.0 : fracX;
+            double adjFracY = dirY ? fracY - 1.0 : fracY;
+            double adjFracZ = dirZ ? fracZ - 1.0 : fracZ;
 
             int biasIndex = dataArrayIndex(adjIntX, adjIntY, adjIntZ);
 
-            float biasX = biasToVector(this.bias.getX(biasIndex));
-            float biasY = biasToVector(this.bias.getY(biasIndex));
-            float biasZ = biasToVector(this.bias.getZ(biasIndex));
+            double biasX = biasToVector(this.bias.getX(biasIndex));
+            double biasY = biasToVector(this.bias.getY(biasIndex));
+            double biasZ = biasToVector(this.bias.getZ(biasIndex));
 
-            float distanceX = MathUtil.square(adjFracX + biasX);
-            float distanceY = MathUtil.square(adjFracY + biasY);
-            float distanceZ = MathUtil.square(adjFracZ + biasZ);
-
-            float distance = distanceX + distanceY + distanceZ;
+            double distance = Mth.square(adjFracZ + biasZ) + Mth.square(adjFracY + biasY) + Mth.square(adjFracX + biasX);
 
             if (closestDistance > distance) {
                 closestArrayIndex = biasIndex;
@@ -230,9 +255,9 @@ public class BiomeSlice {
     }
 
     // Computes a vector position using the given bias. This normalizes the bias
-    // into the range of [0.0, 0.9).
-    private static float biasToVector(int bias) {
-        return (bias * (1.0f / 1024.0f)) * 0.9f;
+    // into the range of [-0.45, 0.45). Kora: in doubles, bit for bit vanilla's getFiddle (bias / 1024 is exact).
+    private static double biasToVector(int bias) {
+        return (bias * (1.0 / 1024.0)) * 0.9;
     }
 
     // Computes the bias value using the seed.

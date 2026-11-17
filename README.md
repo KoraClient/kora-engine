@@ -103,7 +103,26 @@ The commits after the import hold every change; in short:
     shaded by its light face, not its normal (`use_quad_normals_for_shading_kora`, off);
   - fluids are lit flat, as vanilla always lights them (upstream smooth-lit water with AO on), with the level's shade
     for each face: upstream drew a fluid's bottom face at full brightness where vanilla's is half, and in dimensions
-    with constant ambient light it multiplied the sides by a further 0.9.
+    with constant ambient light it multiplied the sides by a further 0.9;
+  - biome tints are vanilla's at every Biome Blend radius (Phase 2; `BlendedColorProvider`, `ColorProviderRegistry`,
+    `biome/BiomeColorCache`, `world/biome/BiomeSlice`; checked by `tools/engine/check-biomes.ps1`: the lookup against
+    vanilla's own `BiomeManager`, the average against `calculateBlockTint`'s sum, written out since it needs a live
+    level; and by the frozen shots of a biome border at Biome Blend 0, 2 and 7):
+    - one color per block, as vanilla tints every face of a block with the color at its position; upstream blended
+      the neighbours' colors at each vertex, which drew smooth gradients across biome borders where vanilla steps a
+      block at a time;
+    - the color at a block is vanilla's `ClientLevel.calculateBlockTint`: each channel summed over the (2r + 1)²
+      columns at the block's height, divided once and truncated; upstream's box blur truncated after each of its two
+      passes, through a reciprocal multiplier, and could be one off. The sums still slide a column at a time, so the
+      cost doesn't grow with the radius;
+    - vanilla's own block colors for every block: upstream replaced them for grass, leaves and water with plain biome
+      color getters (for its per-vertex blend), which lost vanilla's rules that tall grass's and large ferns' upper
+      halves take the color of the block below and that pink petals' tint index 0 stays white;
+    - which biome a block is in, at a border: above the world's top section and below its bottom one, the nearest
+      layer of biomes in the world, as `ChunkAccess.getNoiseBiome` clamps the height (upstream took plains there, for
+      the top and bottom two blocks); and the seeded fuzz in doubles, summed z, y, x, as vanilla's
+      `BiomeManager.getFiddledDistance` does, vanilla's arithmetic by construction (upstream's floats gave the same
+      biome in all 4,665,600 lookups the check tried, so this closes a gap only in principle).
 - **Translucent faces that turn away from the camera are left out** (Phase 2; `ChunkBuildBuffers`, `SortState`,
   `TranslucentQuadRecorder`, `ChunkMeshBufferBuilder`, `ChunkPrimitiveType`, `QuadPrimitiveType`, `BatchAssembler`,
   `DefaultChunkRenderer`). Upstream drew every translucent quad and let the GPU discard the back-facing ones after

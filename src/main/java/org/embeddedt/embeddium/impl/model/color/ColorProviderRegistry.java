@@ -4,15 +4,11 @@ import it.unimi.dsi.fastutil.objects.Reference2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceSet;
-import org.embeddedt.embeddium.impl.loader.common.LoaderServices;
 import net.minecraft.client.color.block.BlockColors;
-import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 import org.embeddedt.embeddium.impl.mixin.core.model.colors.BlockColorsAccessor;
 
 /**
@@ -48,31 +44,12 @@ public class ColorProviderRegistry {
 
     // TODO: Allow mods to install their own color resolvers here
     private void installOverrides() {
-        this.registerBlocks(new DefaultColorProviders.VertexBlendedBiomeColorAdapter<>(BiomeColors::getAverageGrassColor),
-                Blocks.GRASS_BLOCK, Blocks.FERN,
-                Blocks.SHORT_GRASS,
-                Blocks.POTTED_FERN,
-                Blocks.PINK_PETALS,
-                Blocks.SUGAR_CANE, Blocks.LARGE_FERN, Blocks.TALL_GRASS);
-
-        this.registerBlocks(new DefaultColorProviders.VertexBlendedBiomeColorAdapter<>(BiomeColors::getAverageFoliageColor),
-                Blocks.OAK_LEAVES, Blocks.JUNGLE_LEAVES, Blocks.ACACIA_LEAVES,
-                Blocks.DARK_OAK_LEAVES, Blocks.VINE
-                , Blocks.MANGROVE_LEAVES
-        );
-
-        // We cannot use BiomeColors::getAverageWaterColor as it bypasses mods that inject their own logic into Forge's
-        // default getTintColor implementation on water.
-        // Note: any injections must not assume the provided state matches the in-world state at that BlockPos, because
-        // per-vertex biome blending does not uphold that invariant.
-        var waterState = Fluids.WATER.defaultFluidState();
-        DefaultColorProviders.VertexBlendedBiomeColorAdapter.VanillaBiomeColor waterGetter = (getter, pos) -> LoaderServices.INSTANCE.getFluidTintColor(getter, waterState, pos);
-
-        this.registerBlocks(new DefaultColorProviders.VertexBlendedBiomeColorAdapter<>(waterGetter),
-                Blocks.WATER, Blocks.BUBBLE_COLUMN);
-
-        this.registerFluids(new DefaultColorProviders.VertexBlendedBiomeColorAdapter<>(waterGetter),
-                Fluids.WATER, Fluids.FLOWING_WATER);
+        // Kora: no overrides. Upstream replaced vanilla's providers for grass, leaves and water with plain biome color
+        // getters so it could blend the colors per vertex; colors are per block now, as vanilla's are, and those getters
+        // dropped vanilla's own rules: tall grass's and large ferns' upper halves take the color of the block below
+        // (where the biome changes between the two, upstream tinted them apart), and pink petals' tint index 0 stays
+        // white (vanilla's model has none; a resource pack's may). Every block now goes through its own BlockColor
+        // (vanilla's or a mod's), and fluids through the default provider, which passes the fluid's real state.
     }
 
     private void registerBlocks(ColorProvider<BlockState> resolver, Block... blocks) {
