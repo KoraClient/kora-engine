@@ -16,4 +16,9 @@ public interface ChunkShaderInterface {
     default void setSectionAges(long timestamp, long[] loadTimes) {
 
     }
+
+    /** Kora: as {@link #setSectionAges(long, long[])}, with the region's newest load time, so a program can skip ages it already holds. */
+    default void setSectionAges(long timestamp, long[] loadTimes, long newestLoadTime) {
+        this.setSectionAges(timestamp, loadTimes);
+    }
 }

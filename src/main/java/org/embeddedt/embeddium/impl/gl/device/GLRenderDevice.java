@@ -8,7 +8,10 @@ import org.embeddedt.embeddium.impl.gl.sync.GlFence;
 import org.embeddedt.embeddium.impl.gl.tessellation.*;
 import org.embeddedt.embeddium.impl.gl.util.EnumBitField;
 import org.jetbrains.annotations.Nullable;
+import org.lwjgl.opengl.ARBIndirectParameters;
+import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL32;
+import org.lwjgl.opengl.GL46C;
 import org.taumc.celeritas.lwjgl.GLExtension;
 
 import java.nio.ByteBuffer;
@@ -24,6 +27,17 @@ public class GLRenderDevice implements RenderDevice {
 
     private boolean isActive;
     private GlTessellation activeTessellation;
+
+    // Kora: whether glMultiDrawElementsIndirectCount is OpenGL 4.6's (1) or ARB_indirect_parameters' (2); 0 until asked.
+    private int indirectCountEntry;
+
+    private boolean indirectCountCore() {
+        if (this.indirectCountEntry == 0) {
+            this.indirectCountEntry = GL.getCapabilities().OpenGL46 ? 1 : 2;
+        }
+
+        return this.indirectCountEntry == 1;
+    }
 
     @Override
     public CommandList createCommandList() {
@@ -275,6 +289,16 @@ public class GLRenderDevice implements RenderDevice {
         @Override
         public void multiDrawElementsIndirect(GlBuffer indirectBuffer, int count, GlPrimitiveType primitiveType, GlIndexType indexType) {
             LWJGL.glMultiDrawElementsIndirect(primitiveType.getId(), indexType.getFormatId(), 0, count, 0);
+        }
+
+        @Override
+        public void multiDrawElementsIndirectCount(long offset, long countOffset, int maxCount, int stride, GlPrimitiveType primitiveType, GlIndexType indexType) {
+            // Kora: OpenGL 4.6's entry point, or the extension's where the context is older (GPU occlusion culling needs one).
+            if (GLRenderDevice.this.indirectCountCore()) {
+                GL46C.glMultiDrawElementsIndirectCount(primitiveType.getId(), indexType.getFormatId(), offset, countOffset, maxCount, stride);
+            } else {
+                ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(primitiveType.getId(), indexType.getFormatId(), offset, countOffset, maxCount, stride);
+            }
         }
 
         @Override

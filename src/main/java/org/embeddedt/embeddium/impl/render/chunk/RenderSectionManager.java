@@ -16,6 +16,7 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobResult
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobCollector;
 import org.embeddedt.embeddium.impl.render.chunk.compile.tasks.ChunkBuilderSortTask;
 import org.embeddedt.embeddium.impl.render.chunk.compile.tasks.ChunkBuilderTask;
+import org.embeddedt.embeddium.impl.render.chunk.cull.GpuOcclusionCuller;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltRenderSectionData;
 import org.embeddedt.embeddium.impl.render.chunk.data.BuiltSectionMeshParts;
 import org.embeddedt.embeddium.impl.render.chunk.data.MinecraftBuiltRenderSectionData;
@@ -32,6 +33,7 @@ import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegionManager;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.embeddedt.embeddium.impl.common.util.MathUtil;
+import org.embeddedt.embeddium.impl.render.viewport.SearchFrustum;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.embeddedt.embeddium.impl.render.viewport.frustum.ShadowSearchFrustum;
 import org.embeddedt.embeddium.impl.util.PositionUtil;
@@ -86,7 +88,12 @@ public abstract class RenderSectionManager {
     /** {@link #cameraPosition}, rounded down to block coordinates */
     protected @Nullable Vector3ic cameraBlockPosition;
 
-    protected Vector3d cameraPosition = new Vector3d();
+    // Kora: two camera positions used in turn, so that a moving camera allocates nothing per frame (upstream made a new
+    // one each frame). One kept for a frame as the previous position is never the one written next. A rebuild task reads
+    // the position later on a builder thread, so it gets its own copy (ModernRenderSectionManager.createRebuildTask).
+    private final Vector3d[] cameraPositions = { new Vector3d(), new Vector3d() };
+
+    protected Vector3d cameraPosition = this.cameraPositions[0];
 
     /** last frame's exact camera position */
     protected @Nullable Vector3d previousCameraPosition;
@@ -167,8 +174,9 @@ public abstract class RenderSectionManager {
 
         this.minSection = minSection;
         this.maxSection = maxSection;
-        AsyncOcclusionMode asyncMode = this.getAsyncOcclusionMode();
-        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.useRasterOcclusionCulling());
+        this.stillRaster = !this.useRasterOcclusionCulling() && this.wantsStillRaster();
+        AsyncOcclusionMode asyncMode = ASYNC_SEARCH ? AsyncOcclusionMode.EVERYTHING : this.getAsyncOcclusionMode();
+        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.buildsRasterOccluders());
         this.renderListManager = new RenderListManager(this.sectionGraph, false, asyncMode, this.createSectionTicker());
         if (hasShadowPass) {
             this.shadowRenderListManager = new RenderListManager(this.sectionGraph, true, asyncMode, this.createSectionTicker());
@@ -180,6 +188,74 @@ public abstract class RenderSectionManager {
     }
 
     protected abstract AsyncOcclusionMode getAsyncOcclusionMode();
+
+    // Kora: the raster occlusion culling only while the camera holds still. The raster runs inside the search, on the
+    // render thread, and the search runs every frame the camera moves: there it cost fly-32 a third of its frames
+    // (docs/PHASE2.md 2, "The raster, running"). Kora's default where the GPU can't cull (the 3.3 path, a Mac, without
+    // indirect draws with a count); the options file's use_raster_occlusion_culling keeps upstream's raster in every
+    // search instead. -Dkora.engine.stillRaster=true|false sets it either way.
+    private final boolean stillRaster;
+    private boolean cameraStill;
+    private long cameraMovedAt;
+    private boolean lastSearchRaster = true;
+
+    // Still means unmoved for this long, not since the last frame: the game's timer counts milliseconds, so above
+    // 1000 FPS a flying camera often stands still for a frame.
+    private static final long STILL_NANOS = 100_000_000L;
+
+    // Kora: the terrain search off the render thread while the camera moves little (docs/PHASE2.md 1). Each frame draws
+    // the search the frame before started on the search thread (upstream's asynchronous search), over a frustum
+    // SearchFrustum widens by what a frame's move can bring into view; a frame that moved or turned further than that
+    // since the last search, changed its field of view or entered another section searches on the render thread, as
+    // before, so nothing shows a frame late. In fly-32 it took the search's 0.5 ms a frame off the render thread
+    // (docs/PHASE2.md 2). -Dkora.engine.asyncSearch=false keeps every search on the render thread.
+    private static final boolean ASYNC_SEARCH = !"false".equals(System.getProperty("kora.engine.asyncSearch"));
+    private final SearchFrustum searchFrustum = new SearchFrustum();
+
+    private boolean wantsStillRaster() {
+        String flag = System.getProperty("kora.engine.stillRaster");
+
+        if (flag != null) {
+            return Boolean.parseBoolean(flag);
+        }
+
+        // Not where the GPU culling is turned off for a comparison (-Dkora.engine.gpuCulling=false).
+        return GpuOcclusionCuller.ENABLED
+                && !(this.chunkRenderer instanceof DefaultChunkRenderer renderer && renderer.hasGpuCulling());
+    }
+
+    /** Kora: whether the chunk builds make the raster's occluders (the raster runs in some searches). */
+    protected boolean buildsRasterOccluders() {
+        return this.stillRaster || this.useRasterOcclusionCulling();
+    }
+
+    /**
+     * Kora: called every frame with whether the camera is where it was last frame. The camera is still once it has
+     * stood for {@link #STILL_NANOS}: GPU culling runs then (by default only then), and with the raster held to still
+     * views, the first still frame searches again, with the raster, when the last search ran without it.
+     */
+    public void setCameraStill(boolean unmoved) {
+        long now = System.nanoTime();
+
+        if (!unmoved) {
+            this.cameraMovedAt = now;
+            this.cameraStill = false;
+            return;
+        }
+
+        this.cameraStill = now - this.cameraMovedAt >= STILL_NANOS;
+
+        if (this.stillRaster && this.cameraStill && !this.lastSearchRaster) {
+            this.markGraphDirty();
+        }
+    }
+
+    // Kora: GPU occlusion culling while the camera moves too. At 1920 x 1080 it costs a moving frame about what it saves
+    // from the air (fly-32 880 against 877 FPS only while still, fly-12 3% less with a 16% higher 1% low;
+    // docs/PHASE2.md 5), and it takes out sections hidden in motion where much is hidden (caves, towns).
+    // -Dkora.engine.gpuCullingInMotion=false culls only while the camera holds still (STILL_NANOS), where a frame draws the
+    // last test's lists with no compute.
+    private static final boolean GPU_CULLING_IN_MOTION = !"false".equals(System.getProperty("kora.engine.gpuCullingInMotion"));
 
     protected @Nullable SectionTicker createSectionTicker() {
         return null;
@@ -270,7 +346,8 @@ public abstract class RenderSectionManager {
 
         this.cameraBlockPosition = positionedViewport.getBlockCoord();
         var transform = positionedViewport.getTransform();
-        this.cameraPosition = new Vector3d(transform.x, transform.y, transform.z);
+        Vector3d next = this.cameraPosition == this.cameraPositions[0] ? this.cameraPositions[1] : this.cameraPositions[0];
+        this.cameraPosition = next.set(transform.x, transform.y, transform.z);
     }
 
     public boolean hasShadowPass() {
@@ -415,9 +492,21 @@ public abstract class RenderSectionManager {
     private void createTerrainRenderList(Viewport viewport, Matrix4fc projectionMatrix, int frame, boolean spectator) {
         final var searchDistance = this.getSearchDistance(projectionMatrix);
         final var useOcclusionCulling = this.shouldUseOcclusionCulling(viewport, spectator);
+        final boolean rasterAllowed = !this.stillRaster || this.cameraStill;
+        this.lastSearchRaster = rasterAllowed;
 
-        this.renderListManager.startGraphUpdate(viewport, frame, this.regions.getRegionIdsLength(),
-                searchDistance, useOcclusionCulling, this.getTargetQueueSize());
+        // Kora: off the render thread, the search sees what one frame's move can bring into view, and a frame that
+        // moved or turned further than that since the last search (or entered another section) searches here.
+        Viewport searchViewport = viewport;
+        boolean inline = true;
+
+        if (ASYNC_SEARCH) {
+            inline = !this.searchFrustum.isWithinMargin(viewport);
+            searchViewport = this.searchFrustum.widen(viewport);
+        }
+
+        this.renderListManager.startGraphUpdate(searchViewport, frame, this.regions.getRegionIdsLength(),
+                searchDistance, useOcclusionCulling, rasterAllowed, ASYNC_SEARCH, inline, this.getTargetQueueSize());
     }
 
     private int getTargetQueueSize() {
@@ -540,6 +629,47 @@ public abstract class RenderSectionManager {
         }
 
         commandList.flush();
+    }
+
+    /**
+     * Kora: the terrain with GPU occlusion culling ({@link DefaultChunkRenderer#renderTerrainCulled}): every pass's
+     * commands recorded for the frame, the opaque passes drawn. {@return false when the renderer doesn't cull on the
+     * GPU, or the camera moves (GPU_CULLING_IN_MOTION), and nothing was drawn}
+     */
+    public boolean renderTerrainCulled(ChunkRenderMatrices matrices, List<TerrainRenderPass> opaquePasses,
+                                       List<TerrainRenderPass> laterPasses, CameraTransform occlusionCamera,
+                                       CameraTransform camera, int frame, int depthTexture, int depthWidth, int depthHeight) {
+        if (!(this.chunkRenderer instanceof DefaultChunkRenderer renderer) || !renderer.hasGpuCulling()) {
+            return false;
+        }
+
+        if (!GPU_CULLING_IN_MOTION && !this.cameraStill) {
+            return false;
+        }
+
+        CommandList commandList = RenderDevice.INSTANCE.createCommandList();
+        renderer.renderTerrainCulled(matrices, commandList, this.getCurrentRenderListManager().getRenderLists(),
+                opaquePasses, laterPasses, this.disabledRenderPasses, occlusionCamera, camera,
+                this.regions.getRegionIdsLength(), frame, depthTexture, depthWidth, depthHeight);
+        commandList.flush();
+
+        return true;
+    }
+
+    /**
+     * Kora: draws passes whose commands {@link #renderTerrainCulled} recorded this frame. {@return false when it
+     * recorded none this frame, and nothing was drawn}
+     */
+    public boolean drawRecordedPasses(ChunkRenderMatrices matrices, List<TerrainRenderPass> passes, CameraTransform camera, int frame) {
+        if (!(this.chunkRenderer instanceof DefaultChunkRenderer renderer) || !renderer.hasRecordedFrame(frame)) {
+            return false;
+        }
+
+        CommandList commandList = RenderDevice.INSTANCE.createCommandList();
+        renderer.drawLaterPasses(matrices, commandList, passes, camera);
+        commandList.flush();
+
+        return true;
     }
 
     public boolean isSectionVisible(int x, int y, int z) {

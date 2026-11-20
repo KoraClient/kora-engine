@@ -12,6 +12,10 @@ public final class DirectMultiDrawBatch extends MultiDrawBatch {
     public final long pElementPointer;
     public final long pElementCount;
     public final long pBaseVertex;
+    /** Kora: each command's section (its index in the region), for GPU occlusion culling. */
+    public final long pSection;
+
+    private int currentSection;
 
     private static final int POINTER_SHIFT = Integer.numberOfTrailingZeros(LWJGL.getPointerSize());
 
@@ -37,6 +41,13 @@ public final class DirectMultiDrawBatch extends MultiDrawBatch {
             LWJGL.nmemAlignedFree(this.pElementCount);
             throw new OutOfMemoryError("Failed to allocate base vertex array");
         }
+        this.pSection = LWJGL.nmemAlignedAlloc(32, (long) allocCount * Integer.BYTES);
+        if (this.pSection == LWJGLServiceProvider.NULL) {
+            LWJGL.nmemAlignedFree(this.pElementPointer);
+            LWJGL.nmemAlignedFree(this.pElementCount);
+            LWJGL.nmemAlignedFree(this.pBaseVertex);
+            throw new OutOfMemoryError("Failed to allocate section array");
+        }
     }
 
     @Override
@@ -44,6 +55,12 @@ public final class DirectMultiDrawBatch extends MultiDrawBatch {
         LWJGL.nmemAlignedFree(this.pElementPointer);
         LWJGL.nmemAlignedFree(this.pElementCount);
         LWJGL.nmemAlignedFree(this.pBaseVertex);
+        LWJGL.nmemAlignedFree(this.pSection);
+    }
+
+    @Override
+    public void setSection(int section) {
+        this.currentSection = section;
     }
 
     @Override
@@ -53,6 +70,7 @@ public final class DirectMultiDrawBatch extends MultiDrawBatch {
         LWJGL.memPutInt(this.pBaseVertex + ((long) index << 2), baseVertex);
         LWJGL.memPutInt(this.pElementCount + ((long) index << 2), elementCount);
         LWJGL.memPutAddress(this.pElementPointer + ((long) index << POINTER_SHIFT), elementPointer);
+        LWJGL.memPutInt(this.pSection + ((long) index << 2), this.currentSection);
 
         // Element counts are never negative, so the sign bit of the negation is set iff the command is non-empty.
         this.size = index + ((-elementCount) >>> 31);

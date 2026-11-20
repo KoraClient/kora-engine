@@ -181,9 +181,16 @@ The commits after the import hold every change; in short:
     the `RenderPass` object and its two hash maps per pass;
   - per search (most frames while the camera moves): two collectors are used in turn, each keeping its render lists,
     rebuild queues, candidate arrays and results (`ChunkRebuildLists` holds the overflow counts as an `int[]`); an
-    inline search runs without a future or capturing lambdas; the sprite ticker fills one of two sets; the visibility
-    snapshot's record is kept with its recycled array;
+    inline search runs without a future or capturing lambdas; the sprite ticker fills one of two sets, and walks a
+    built section's sprites by index when a region's change makes it gather them again (Phase 2: `addAll`'s iterator was
+    one object per section); the visibility snapshot's record is kept with its recycled array; the camera position
+    (`RenderSectionManager`) is one of two vectors used in turn (Phase 2: a new one each frame the camera moved), and a
+    rebuild task, which reads it later on a builder thread, gets its own copy;
   - fences are polled with `glClientWaitSync(…, 0, 0)` instead of `glGetSynci` (no `glGet*` per frame).
+- **Section ages set only when they change** (Phase 2; `DefaultChunkShaderInterface`): the chunk fade-in's
+  `celeritas_ChunkAges` (256 ages a region) was worked out and uploaded for every region in every pass each frame. When a
+  region's newest section is older than the maximum age, every age is that maximum, and a program that already holds
+  it is left as it is (`RenderRegion.getNewestSectionLoadTime`); the values drawn are the same.
 - **OpenGL paths** (CLAUDE.md decision 13): `-Dkora.engine.gl=3.3` makes the engine's capability checks
   (`LWJGL3Service`) see an OpenGL 3.3 driver with none of the 4.x features as extensions, so it takes its 3.3 paths
   (the fallback staging buffer instead of persistent mapped buffers, and so on); Kora's `-Dkora.gl.context=3.3` asks for
@@ -194,5 +201,58 @@ The commits after the import hold every change; in short:
   ran. `FrustumMixin` now hands over vanilla's `Frustum.matrix`, which `Viewport` copies into its own matrix on each
   refill, so nothing is allocated. `-Dkora.engine.rasterFullPass=true` holds the raster's budget at a full pass
   (`OcclusionCuller`), to count what it can leave out.
+- **GPU occlusion culling** (Phase 2, docs/PHASE2.md 1; Kora's own, not upstream's): with OpenGL 4.3, buffer storage
+  (4.4 or `ARB_buffer_storage`) and indirect draws with a count (4.6 or `ARB_indirect_parameters`) the graphics card
+  leaves out the sections that terrain drawn in the same frame hides. `-Dkora.engine.gpuCulling=false` turns it off; on
+  the 3.3 path (and on a Mac, which stops at 4.1) the engine draws from its own lists, with the raster while still
+  (below).
+  - New: `render/chunk/cull/GpuOcclusionCuller` and three compute shaders, `assets/sodium/shaders/cull/`
+    (`cull_select.csh`, `cull_depth_pyramid.csh`, `cull_test.csh`).
+  - How: the terrain is drawn as items, one region's batch in one pass. When the items or the camera change, their
+    commands are copied as the batches hold them (four copies per item, one per field: counts, offsets, base vertices,
+    sections) into a persistently mapped ring (four segments, each with its fence), with a table of the items and the
+    regions' origins relative to the camera. A compute pass (`cull_select`, one work group per item) writes the first
+    draw lists into a buffer on the GPU: each item's commands of the sections the last test found visible, in their
+    order (a prefix sum per 64 commands), and their number. The opaque passes draw them with
+    `glMultiDrawElementsIndirectCount`, so the GPU walks only the commands it draws. Then, if the camera, the projection
+    or any batch changed since the last test, a depth pyramid is built from the depth just drawn (each texel the
+    farthest of those it covers, odd edges included; six levels at most, a dispatch each) and every section's box, grown
+    by a block on each side since block models can reach outside their section, is tested against it, at the pyramid
+    level where the box spans at most eight texels each way, a box too big for the coarsest level (one by the camera)
+    being kept (`cull_test`, which writes the second lists the same way): the opaque passes draw again with
+    the sections found visible that weren't drawn the first time, and the translucent and tripwire groups draw every
+    section found visible. A section is left out only when its whole box lies behind depth the same frame has drawn,
+    so nothing vanilla would show goes missing. When the items (each batch compared by identity: a rebuilt batch is a
+    new object), the camera and the projection are as they were, nothing is copied, selected or tested: the first lists
+    still hold every visible command and are drawn again. `-Dkora.engine.gpuCullingInMotion=false` culls only once the
+    camera has stood still for 100 ms (`RenderSectionManager.renderTerrainCulled`), drawing from the CPU's lists while it
+    moves.
+  - Changed: `DirectMultiDrawBatch` keeps each command's section (`pSection`, set by `BatchAssembler` through
+    `MultiDrawBatch.setSection`; a merged command never spans two sections); `DrawCommandList` and `GLRenderDevice`
+    (`multiDrawElementsIndirectCount`, 4.6's entry point or the extension's); `DefaultChunkRenderer`
+    (`renderTerrainCulled`, `drawSecondPhase` and `drawLaterPasses` record and draw the frame's items, set up per pass
+    as `render` does); `RenderSectionManager.renderTerrainCulled` and `drawRecordedPasses`;
+    `SimpleWorldRenderer.drawTerrainCulled` and `drawRecordedLayers` (a frame counter; the pass lists made once);
+    `LevelRendererMixin` hands the opaque group's depth texture (Blaze3D's `GlTextureView`) to the engine, then has
+    Blaze3D's encoder forget its applied program (the compute passes bind theirs without it), and draws the later
+    groups from the recording, falling back to the per-layer draws when culling isn't there.
+- **The raster only while the camera holds still** (Phase 2, docs/PHASE2.md 1; Kora's own): where the GPU can't cull,
+  the raster occlusion culling runs in the searches made while the camera has stood still for 100 ms, not in those
+  made while it moves, where it costs the render thread most (`RenderSectionManager.setCameraStill`, called each frame
+  from `SimpleWorldRenderer.prepareFrame`; the first such frame searches again when the last search ran without it).
+  The chunk builds make the raster's occluders whenever a search can use them (`buildsRasterOccluders`). The options
+  file's `use_raster_occlusion_culling` keeps upstream's raster in every search; `-Dkora.engine.stillRaster=true|false`
+  sets Kora's either way. Changed: `OcclusionCuller.findVisible`, `SectionLattice.findVisible` and
+  `RenderListManager.startGraphUpdate` take whether the search may use the raster.
+- **The section search off the render thread** (Phase 2, docs/PHASE2.md 1; Kora's own on upstream's asynchronous
+  search): while the camera moves little, each frame draws the search the frame before started on the search thread
+  (`RenderSectionManager`: the terrain manager is asynchronous, `-Dkora.engine.asyncSearch=false` keeps every search on
+  the render thread). New: `render/viewport/SearchFrustum` (the search's frustum turned out and its apex pulled back by
+  margins that follow the camera's recent motion; whether the last search still covers a frame) and
+  `render/chunk/lists/SearchHandoff` (the search thread, handed one search at a time without allocating: upstream's
+  executor and `CompletableFuture` made two objects a frame; `SectionGraph.handOff` and `joinHandedOff`, used when
+  there's no shadow pass). Changed: `RenderListManager.startGraphUpdate` takes whether to search inline and whether the
+  result may be drawn from a camera up to a block away, which `OcclusionCuller`'s angle refinement then allows for (a
+  straight-through connection is dropped only when its axis falls short by more than two blocks).
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

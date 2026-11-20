@@ -26,6 +26,13 @@ public final class SectionGraph {
     @Nullable
     private final ExecutorService executor;
 
+    // Kora: without a shadow pass (always, with Kora: shaders mean Sodium, and the engine steps aside), the terrain's
+    // asynchronous searches go to a search thread of their own through SearchHandoff, which allocates nothing per
+    // search; upstream's executor and CompletableFuture made two objects a frame while the camera moves. With a shadow
+    // pass the executor stays, which runs the terrain search and the shadow search after it in order.
+    @Nullable
+    private final SearchHandoff handoff;
+
     // Number of submitted searches that have not been joined. While non-zero, structural mutations are forbidden
     // and metadata updates are deferred.
     private int inFlight;
@@ -37,7 +44,11 @@ public final class SectionGraph {
     public SectionGraph(int minSectionY, int maxSectionY, AsyncOcclusionMode asyncMode, boolean hasShadowPass, boolean rasterOcclusion) {
         this.lattice = new SectionLattice(minSectionY, maxSectionY, hasShadowPass, rasterOcclusion);
 
-        if (asyncMode != AsyncOcclusionMode.NONE) {
+        if (asyncMode != AsyncOcclusionMode.NONE && !hasShadowPass) {
+            this.executor = null;
+            this.handoff = new SearchHandoff();
+        } else if (asyncMode != AsyncOcclusionMode.NONE) {
+            this.handoff = null;
             this.executor = Executors.newSingleThreadExecutor(runnable -> {
                 Thread thread = new Thread(runnable);
                 thread.setName("Celeritas chunk graph search thread");
@@ -46,7 +57,28 @@ public final class SectionGraph {
             });
         } else {
             this.executor = null;
+            this.handoff = null;
         }
+    }
+
+    /**
+     * Kora: starts a search task on the search thread without allocating, when this graph has one
+     * ({@link SearchHandoff}). The caller joins it with {@link #joinHandedOff()}, then pairs it with
+     * {@link #onSearchJoined()}, as for {@link #submit}. {@return false when there's no such thread (submit instead)}
+     */
+    boolean handOff(Supplier<?> task) {
+        if (this.handoff == null) {
+            return false;
+        }
+
+        this.inFlight++;
+        this.handoff.submit(task);
+        return true;
+    }
+
+    /** Kora: waits for the search {@link #handOff} started and {@return its result} */
+    <T> T joinHandedOff() {
+        return this.handoff.join();
     }
 
     SectionLattice getLattice() {
@@ -141,6 +173,10 @@ public final class SectionGraph {
     }
 
     public void destroy() {
+        if (this.handoff != null) {
+            this.handoff.stop();
+        }
+
         if (this.executor != null) {
             this.executor.shutdown();
 

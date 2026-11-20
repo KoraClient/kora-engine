@@ -7,9 +7,12 @@ import org.embeddedt.embeddium.impl.gl.attribute.GlVertexAttributeFormat;
 import org.embeddedt.embeddium.impl.gl.attribute.GlVertexFormat;
 import org.embeddedt.embeddium.impl.gl.debug.GLDebug;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
+import org.embeddedt.embeddium.impl.gl.device.DirectMultiDrawBatch;
+import org.embeddedt.embeddium.impl.gl.device.DrawCommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.gl.tessellation.*;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
+import org.embeddedt.embeddium.impl.render.chunk.cull.GpuOcclusionCuller;
 import org.embeddedt.embeddium.impl.render.chunk.data.SectionRenderDataStorage;
 import org.embeddedt.embeddium.impl.render.chunk.fog.FogService;
 import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderListIterable;
@@ -27,7 +30,10 @@ import org.lwjgl.opengl.GL13;
 
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
+import java.util.Arrays;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
 
 public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     private final Reference2ReferenceMap<ChunkPrimitiveType, SharedQuadIndexBuffer> sharedIndexBuffers;
@@ -51,10 +57,359 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     private TerrainRenderPass currentRenderPass;
     private GlVertexFormat currentVertexFormat;
 
+    // Kora: GPU occlusion culling (GpuOcclusionCuller), null when it's off or the driver can't run it.
+    private final GpuOcclusionCuller gpuCuller;
+
+    // Kora: whether a draw batch was rebuilt since the last occlusion test (its result may no longer hold).
+    private boolean batchesChangedSinceTest = true;
+
+    // Kora: the frame's draw items for the culled path (a region's batch in one pass each), kept from the opaque group
+    // to the later ones, and between frames so that recording them allocates nothing.
+    private TerrainRenderPass[] itemPass = new TerrainRenderPass[512];
+    private RenderRegion[] itemRegion = new RenderRegion[512];
+    private GlTessellation[] itemTessellation = new GlTessellation[512];
+    private DirectMultiDrawBatch[] itemBatch = new DirectMultiDrawBatch[512];
+    private int[] itemFirst = new int[512];
+    private int itemCount;
+    private int opaqueItemCount;
+    private int recordedCommands;
+    private int recordedFrame = Integer.MIN_VALUE;
+
+    // Kora: the items the culler's buffers were last written with (pass, region, batch), to tell a frame whose items are
+    // all as they were: a batch rebuilt is a new object, so comparing them by identity sees every change.
+    private TerrainRenderPass[] writtenPass = new TerrainRenderPass[512];
+    private RenderRegion[] writtenRegion = new RenderRegion[512];
+    private DirectMultiDrawBatch[] writtenBatch = new DirectMultiDrawBatch[512];
+    private int writtenCount = -1;
+    private int writtenOpaqueCount;
+
+    // Kora: the draw list the later passes draw this frame (the test's when it ran, else the first).
+    private int laterList;
+
     public DefaultChunkRenderer(RenderDevice device, RenderPassConfiguration<?> renderPassConfiguration, FogService fogService) {
         super(device, renderPassConfiguration, fogService);
 
         this.sharedIndexBuffers = new Reference2ReferenceOpenHashMap<>();
+        this.gpuCuller = GpuOcclusionCuller.createIfSupported();
+    }
+
+    /** Kora: whether this renderer culls the terrain on the GPU ({@link #renderTerrainCulled}). */
+    public boolean hasGpuCulling() {
+        return this.gpuCuller != null;
+    }
+
+    /** Kora: whether {@link #renderTerrainCulled} recorded this frame's commands, for {@link #drawLaterPasses}. */
+    public boolean hasRecordedFrame(int frame) {
+        return this.gpuCuller != null && this.recordedFrame == frame;
+    }
+
+    /**
+     * Kora: the terrain with GPU occlusion culling. Records every pass's items for the frame (the opaque passes first),
+     * then draws the opaque passes in two phases: the first lists (the sections the last test found visible), then,
+     * after a new test against what those drew, the second (the sections that turned visible). The later passes draw
+     * {@link #drawLaterPasses} from the test's lists, or from the first when no test ran. When the camera, the projection
+     * and the items are all as they were, nothing is written or tested: the first lists, written after the last test,
+     * hold every visible command and are drawn as they are.
+     */
+    public void renderTerrainCulled(ChunkRenderMatrices matrices,
+                                    CommandList commandList,
+                                    ChunkRenderListIterable renderLists,
+                                    List<TerrainRenderPass> opaquePasses,
+                                    List<TerrainRenderPass> laterPasses,
+                                    Set<TerrainRenderPass> disabledPasses,
+                                    CameraTransform occlusionCamera,
+                                    CameraTransform camera,
+                                    int regionIdsLength,
+                                    int frame,
+                                    int depthTexture, int depthWidth, int depthHeight) {
+        var culler = this.gpuCuller;
+
+        this.itemCount = 0;
+        this.recordedCommands = 0;
+        this.recordedFrame = frame;
+        this.laterList = GpuOcclusionCuller.LIST_FIRST;
+
+        boolean useBlockFaceCulling = this.useBlockFaceCulling();
+        var cacheParams = this.batchCacheParams(useBlockFaceCulling, this.getRenderView());
+
+        this.recordPasses(commandList, renderLists, opaquePasses, disabledPasses, occlusionCamera, useBlockFaceCulling, cacheParams);
+        this.opaqueItemCount = this.itemCount;
+        this.recordPasses(commandList, renderLists, laterPasses, disabledPasses, occlusionCamera, useBlockFaceCulling, cacheParams);
+
+        if (this.recordedCommands == 0) {
+            // Nothing to draw; the next frame with items writes them anew.
+            this.writtenCount = -1;
+            return;
+        }
+
+        boolean test = culler.needsTest(matrices.projection(), matrices.modelView(), camera, this.batchesChangedSinceTest);
+        boolean computed = true;
+
+        if (test || !this.isWrittenLayout()) {
+            culler.beginWrite(regionIdsLength, this.recordedCommands, this.itemCount);
+
+            for (int i = 0; i < this.itemCount; i++) {
+                culler.writeItem(i, this.itemFirst[i], this.itemRegion[i], this.itemBatch[i], i < this.opaqueItemCount, camera);
+            }
+
+            this.keepWrittenLayout();
+            culler.select(this.itemCount);
+        } else if (!culler.isFirstListValid()) {
+            // The items written last are these; the first lists need the visibility of the test since.
+            culler.select(this.itemCount);
+        } else {
+            // A still frame: the first lists are drawn as they are, with no compute pass.
+            computed = false;
+        }
+
+        this.drawItems(matrices, commandList, camera, GpuOcclusionCuller.LIST_FIRST, 0, this.opaqueItemCount);
+
+        if (test) {
+            culler.test(depthTexture, depthWidth, depthHeight, camera, this.itemCount);
+            this.batchesChangedSinceTest = false;
+            this.drawSecondPhase(matrices, commandList, camera);
+            this.laterList = GpuOcclusionCuller.LIST_TEST;
+        }
+
+        if (computed) {
+            culler.unbindStorage();
+        }
+    }
+
+    /** Kora: the opaque passes again, for the sections the test found visible that the first phase didn't draw. */
+    private void drawSecondPhase(ChunkRenderMatrices matrices, CommandList commandList, CameraTransform camera) {
+        this.drawItems(matrices, commandList, camera, GpuOcclusionCuller.LIST_TEST, 0, this.opaqueItemCount);
+    }
+
+    /** Kora: whether this frame's items are the ones the culler's buffers were last written with. */
+    private boolean isWrittenLayout() {
+        int count = this.itemCount;
+
+        if (count != this.writtenCount || this.opaqueItemCount != this.writtenOpaqueCount) {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++) {
+            if (this.itemBatch[i] != this.writtenBatch[i] || this.itemRegion[i] != this.writtenRegion[i]
+                    || this.itemPass[i] != this.writtenPass[i]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void keepWrittenLayout() {
+        int count = this.itemCount;
+
+        if (this.writtenBatch.length < count) {
+            int grown = Math.max(count, this.writtenBatch.length * 2);
+            this.writtenPass = new TerrainRenderPass[grown];
+            this.writtenRegion = new RenderRegion[grown];
+            this.writtenBatch = new DirectMultiDrawBatch[grown];
+        }
+
+        System.arraycopy(this.itemPass, 0, this.writtenPass, 0, count);
+        System.arraycopy(this.itemRegion, 0, this.writtenRegion, 0, count);
+        System.arraycopy(this.itemBatch, 0, this.writtenBatch, 0, count);
+
+        // Past the items nothing is kept from an older frame, so a batch the engine has let go of isn't held here.
+        int stale = Math.min(this.writtenBatch.length, Math.max(count, this.writtenCount));
+        Arrays.fill(this.writtenBatch, count, stale, null);
+        Arrays.fill(this.writtenRegion, count, stale, null);
+        Arrays.fill(this.writtenPass, count, stale, null);
+
+        this.writtenCount = count;
+        this.writtenOpaqueCount = this.opaqueItemCount;
+    }
+
+    /**
+     * Kora: draws the given passes' items recorded by {@link #renderTerrainCulled} this frame (the translucent and
+     * tripwire groups), in the given order, from the draw lists the opaque group left them.
+     */
+    public void drawLaterPasses(ChunkRenderMatrices matrices, CommandList commandList, List<TerrainRenderPass> passes,
+                                CameraTransform camera) {
+        int list = this.laterList;
+
+        for (int p = 0, n = passes.size(); p < n; p++) {
+            TerrainRenderPass pass = passes.get(p);
+            int from = this.opaqueItemCount;
+
+            while (from < this.itemCount && this.itemPass[from] != pass) {
+                from++;
+            }
+
+            int to = from;
+
+            while (to < this.itemCount && this.itemPass[to] == pass) {
+                to++;
+            }
+
+            if (from < to) {
+                this.drawPassItems(matrices, commandList, camera, list, pass, from, to);
+            }
+        }
+    }
+
+    /** Each region's batch in each pass becomes an item, in the order render() draws, its commands after the last item's. */
+    private void recordPasses(CommandList commandList,
+                              ChunkRenderListIterable renderLists,
+                              List<TerrainRenderPass> passes,
+                              Set<TerrainRenderPass> disabledPasses,
+                              CameraTransform occlusionCamera,
+                              boolean useBlockFaceCulling,
+                              SectionRenderDataStorage.BatchCacheParams cacheParams) {
+        for (int p = 0, n = passes.size(); p < n; p++) {
+            TerrainRenderPass renderPass = passes.get(p);
+
+            if (disabledPasses.contains(renderPass) || !renderLists.hasPass(renderPass)) {
+                continue;
+            }
+
+            // As render() sets them: the batch cache builds tessellations from them.
+            this.currentRenderPass = renderPass;
+            this.currentVertexFormat = renderPass.vertexFetchMode() == VertexFetchMode.PULLED ? PLACEHOLDER_ATTRIBUTE_FORMAT
+                    : ChunkVertexLayout.requireAttributes(renderPass.vertexType().getLayout());
+
+            boolean reverse = renderPass.isReverseOrder();
+            int listCount = renderLists.getNumRegions();
+
+            for (int listIndex = 0; listIndex < listCount; listIndex++) {
+                ChunkRenderList renderList = renderLists.get(reverse ? listCount - 1 - listIndex : listIndex);
+
+                var region = renderList.getRegion();
+                var storage = region.getStorage(renderPass);
+
+                if (storage == null) {
+                    continue;
+                }
+
+                var cached = this.getRegionBatch(commandList, region, storage, renderList, occlusionCamera, renderPass,
+                        useBlockFaceCulling, cacheParams);
+
+                var batch = cached.getBatch();
+
+                if (batch == null || batch.isEmpty()) {
+                    continue;
+                }
+
+                if (!renderPass.isSorted()) {
+                    getSharedIndexBuffer(renderPassConfiguration.getPrimitiveTypeForPass(renderPass), commandList)
+                            .ensureCapacity(commandList, batch.getIndexBufferSize());
+                }
+
+                this.addItem(renderPass, region, cached.getTessellation(), (DirectMultiDrawBatch) batch);
+            }
+
+            this.currentRenderPass = null;
+            this.currentVertexFormat = null;
+        }
+    }
+
+    private void addItem(TerrainRenderPass pass, RenderRegion region, GlTessellation tessellation, DirectMultiDrawBatch batch) {
+        int i = this.itemCount;
+
+        if (i == this.itemPass.length) {
+            int grown = i * 2;
+            this.itemPass = Arrays.copyOf(this.itemPass, grown);
+            this.itemRegion = Arrays.copyOf(this.itemRegion, grown);
+            this.itemTessellation = Arrays.copyOf(this.itemTessellation, grown);
+            this.itemBatch = Arrays.copyOf(this.itemBatch, grown);
+            this.itemFirst = Arrays.copyOf(this.itemFirst, grown);
+        }
+
+        this.itemPass[i] = pass;
+        this.itemRegion[i] = region;
+        this.itemTessellation[i] = tessellation;
+        this.itemBatch[i] = batch;
+        this.itemFirst[i] = this.recordedCommands;
+        this.itemCount = i + 1;
+        this.recordedCommands += batch.size();
+    }
+
+    private void drawItems(ChunkRenderMatrices matrices, CommandList commandList, CameraTransform camera, int list, int from, int to) {
+        int i = from;
+
+        while (i < to) {
+            TerrainRenderPass pass = this.itemPass[i];
+            int end = i + 1;
+
+            while (end < to && this.itemPass[end] == pass) {
+                end++;
+            }
+
+            this.drawPassItems(matrices, commandList, camera, list, pass, i, end);
+            i = end;
+        }
+    }
+
+    /** One pass's items, drawn from one of the culler's draw lists as render() draws a pass from the batches. */
+    private void drawPassItems(ChunkRenderMatrices matrices, CommandList commandList, CameraTransform camera, int list,
+                               TerrainRenderPass renderPass, int from, int to) {
+        this.begin(renderPass);
+
+        if (this.activeProgram != null) {
+            GLDebug.pushGroup(770, renderPass.debugGroupLabel());
+
+            ChunkShaderInterface shader = this.activeProgram.getInterface();
+            shader.setProjectionMatrix(matrices.projection());
+            shader.setModelViewMatrix(matrices.modelView());
+
+            var primitiveType = shader.getPrimitiveType();
+
+            this.currentRenderPass = renderPass;
+
+            boolean pulled = renderPass.vertexFetchMode() == VertexFetchMode.PULLED;
+            int previousActiveTexture = 0;
+
+            if (pulled) {
+                this.currentVertexFormat = PLACEHOLDER_ATTRIBUTE_FORMAT;
+                previousActiveTexture = this.activateTextureUnit(GL13.GL_TEXTURE0 + VERTEX_DATA_TEXTURE_UNIT);
+            } else {
+                this.currentVertexFormat = ChunkVertexLayout.requireAttributes(renderPass.vertexType().getLayout());
+            }
+
+            this.configureShaderInterface(shader);
+
+            if (pulled) {
+                shader.setTextureSlot(ChunkShaderTextureSlot.VERTEX_DATA, VERTEX_DATA_TEXTURE_UNIT);
+            }
+
+            long timestamp = System.nanoTime();
+            var culler = this.gpuCuller;
+            culler.bindDrawList(list);
+
+            for (int i = from; i < to; i++) {
+                var region = this.itemRegion[i];
+
+                if (pulled) {
+                    region.getResources().bindVertexDataTexture(this.device.getDeviceFunctions());
+                }
+
+                setModelMatrixUniforms(shader, region, camera);
+                shader.setSectionAges(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
+
+                // The item's list starts where its commands start; the GPU wrote how many it holds.
+                try (DrawCommandList drawCommandList = commandList.beginTessellating(this.itemTessellation[i])) {
+                    drawCommandList.multiDrawElementsIndirectCount(GpuOcclusionCuller.commandOffset(this.itemFirst[i]),
+                            culler.countOffset(list, i), this.itemBatch[i].size(), GpuOcclusionCuller.COMMAND_STRIDE,
+                            primitiveType, GlIndexType.UNSIGNED_INT);
+                }
+            }
+
+            culler.unbindDrawList();
+
+            if (pulled) {
+                this.activateTextureUnit(previousActiveTexture);
+            }
+
+            this.currentVertexFormat = null;
+            this.currentRenderPass = null;
+
+            GLDebug.popGroup();
+        }
+
+        this.end(renderPass);
     }
 
     /**
@@ -180,7 +535,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                     }
 
                     setModelMatrixUniforms(shader, region, camera);
-                    shader.setSectionAges(timestamp, region.getSectionLoadTimes());
+                    shader.setSectionAges(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
                     batch.execute(commandList, cached.getTessellation(), primitiveType);
                 }
             }
@@ -214,6 +569,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                     useBlockFaceCulling, commandList, this.tessellationProvider);
 
             storage.storeCachedMultiDrawBatch(cacheParams, cached);
+            this.batchesChangedSinceTest = true;
         }
 
         return cached;
@@ -277,5 +633,9 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
         super.delete(commandList);
 
         this.sharedIndexBuffers.values().forEach(buffer -> buffer.delete(commandList));
+
+        if (this.gpuCuller != null) {
+            this.gpuCuller.delete();
+        }
     }
 }

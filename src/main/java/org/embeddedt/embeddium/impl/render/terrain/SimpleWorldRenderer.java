@@ -172,6 +172,9 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
                              boolean updateChunksImmediately) {
         NativeBuffer.reclaim(false);
 
+        // Kora: a new frame for the terrain groups (GPU occlusion culling's recorded commands are this frame's only).
+        this.terrainFrame++;
+
         // When a shadow pass preceded this one, it joined the previous frame's searches, applied the chunk events
         // and submitted this frame's searches; joining again here would stall on those, and chunk events must
         // be applied while no search is in flight.
@@ -245,6 +248,9 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
             this.hasLastCameraState = true;
         }
 
+        // Kora: the raster held to still views searches again once the camera stops (RenderSectionManager).
+        this.renderSectionManager.setCameraStill(!dirty);
+
         this.currentViewport = viewport;
 
         this.renderSectionManager.runAsyncTasks();
@@ -294,6 +300,97 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     }
 
     private final CameraTransform drawCamera = new CameraTransform(0.0, 0.0, 0.0);
+
+    // Kora: GPU occlusion culling (DefaultChunkRenderer.renderTerrainCulled). The terrain's frame, and its pass lists,
+    // made once per section manager: the opaque group's passes, and every other pass in layer order.
+    private int terrainFrame;
+    private final ArrayList<TerrainRenderPass> culledOpaquePasses = new ArrayList<>();
+    private final ArrayList<TerrainRenderPass> culledLaterPasses = new ArrayList<>();
+    private final ArrayList<TerrainRenderPass> groupPasses = new ArrayList<>();
+    private Object culledPassesFor;
+
+    /**
+     * Kora: draws the opaque group with GPU occlusion culling, recording the whole terrain's commands for the later
+     * groups ({@link #drawRecordedLayers}). {@return false when the terrain isn't culled on the GPU (the caller draws
+     * the layers as before)}
+     *
+     * @param opaqueLayers the opaque group's layers
+     * @param allLayers every layer, in drawing order
+     * @param depthTexture the opaque group's depth target, which the occlusion test reads
+     */
+    public boolean drawTerrainCulled(LAYER[] opaqueLayers, LAYER[] allLayers, double x, double y, double z,
+                                     int depthTexture, int depthWidth, int depthHeight) {
+        if (depthTexture == 0 || depthWidth <= 0 || depthHeight <= 0) {
+            return false;
+        }
+
+        var stages = this.renderSectionManager.getRenderPassConfiguration().vanillaRenderStages();
+
+        if (this.culledPassesFor != this.renderSectionManager) {
+            this.culledOpaquePasses.clear();
+            this.culledLaterPasses.clear();
+
+            for (LAYER layer : opaqueLayers) {
+                addPasses(stages.get(layer), this.culledOpaquePasses, null);
+            }
+
+            for (LAYER layer : allLayers) {
+                addPasses(stages.get(layer), this.culledLaterPasses, this.culledOpaquePasses);
+            }
+
+            this.culledPassesFor = this.renderSectionManager;
+        }
+
+        ChunkRenderMatrices matrices = createChunkRenderMatrices();
+        var occlusionCamera = this.getLastViewport().getTransform();
+        var realCamera = this.drawCamera.set(x, y, z);
+
+        return this.renderSectionManager.renderTerrainCulled(matrices, this.culledOpaquePasses, this.culledLaterPasses,
+                occlusionCamera, realCamera, this.terrainFrame, depthTexture, depthWidth, depthHeight);
+    }
+
+    /**
+     * Kora: draws a later group's layers from the commands {@link #drawTerrainCulled} recorded this frame. {@return
+     * false when it recorded none (the caller draws the layers as before)}
+     */
+    public boolean drawRecordedLayers(LAYER[] layers, double x, double y, double z) {
+        if (this.culledPassesFor != this.renderSectionManager) {
+            return false;
+        }
+
+        var stages = this.renderSectionManager.getRenderPassConfiguration().vanillaRenderStages();
+        this.groupPasses.clear();
+
+        for (LAYER layer : layers) {
+            Collection<TerrainRenderPass> passes = stages.get(layer);
+
+            if (passes instanceof List<TerrainRenderPass> list && passes instanceof RandomAccess) {
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    this.groupPasses.add(list.get(i));
+                }
+            } else if (passes != null) {
+                this.groupPasses.addAll(passes);
+            }
+        }
+
+        ChunkRenderMatrices matrices = createChunkRenderMatrices();
+        var realCamera = this.drawCamera.set(x, y, z);
+
+        return this.renderSectionManager.drawRecordedPasses(matrices, this.groupPasses, realCamera, this.terrainFrame);
+    }
+
+    private static void addPasses(@Nullable Collection<TerrainRenderPass> passes, List<TerrainRenderPass> into,
+                                  @Nullable List<TerrainRenderPass> exclude) {
+        if (passes == null) {
+            return;
+        }
+
+        for (TerrainRenderPass pass : passes) {
+            if (!into.contains(pass) && (exclude == null || !exclude.contains(pass))) {
+                into.add(pass);
+            }
+        }
+    }
 
     public void reload() {
         if (this.world == null) {

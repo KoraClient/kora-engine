@@ -118,7 +118,18 @@ public class GenericSectionSpriteTicker<T> implements SectionTicker {
 
             var sprites = mcData.animatedSprites;
 
-            if (!sprites.isEmpty()) {
+            if (sprites.isEmpty()) {
+                continue;
+            }
+
+            // Kora: a built section's sprites are a list (MinecraftBuiltRenderSectionData), walked by index rather than
+            // through addAll's iterator, which was a new object for every section each time a region changed.
+            if (sprites instanceof List<?> list) {
+                //noinspection ForLoopReplaceableByForEach
+                for (int i = 0, n = list.size(); i < n; i++) {
+                    scratch.add(list.get(i));
+                }
+            } else {
                 scratch.addAll(sprites);
             }
         }

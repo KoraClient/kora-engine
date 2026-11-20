@@ -348,6 +348,7 @@ public final class BatchAssembler {
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             long pMeshData = pBase + ((sections[cursor] & 0xFF) * stride);
+            batch.setSection(sections[cursor] & 0xFF);
 
             int start = SectionRenderDataUnsafe.Strategy.COMPACT.getVertexOffset(pMeshData, firstFacing);
             int end = SectionRenderDataUnsafe.Strategy.COMPACT.getRunVertexEnd(pMeshData, lastFacing, primitiveType);
@@ -372,6 +373,7 @@ public final class BatchAssembler {
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             long pMeshData = pBase + ((sections[cursor] & 0xFF) * stride);
+            batch.setSection(sections[cursor] & 0xFF);
             int sectionStart = batch.size();
             int previousEnd = 0;
 
@@ -411,6 +413,7 @@ public final class BatchAssembler {
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             int sectionIndex = sections[cursor] & 0xFF;
+            batch.setSection(sectionIndex);
 
             int mask = getVisibleFaces(cameraX, cameraY, cameraZ,
                     originX + LocalSectionIndex.unpackX(sectionIndex),
@@ -458,6 +461,7 @@ public final class BatchAssembler {
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             int sectionIndex = sections[cursor] & 0xFF;
             long pMeshData = pBase + (sectionIndex * stride);
+            batch.setSection(sectionIndex);
 
             int mask = camera == null ? -1 : getVisibleFaces(camera.intX, camera.intY, camera.intZ,
                     region.getChunkX() + LocalSectionIndex.unpackX(sectionIndex),

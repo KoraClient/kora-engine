@@ -67,6 +67,16 @@ public class OcclusionCuller {
     // Fixed-point sub-section resolution for the angle refinement's axis comparisons.
     private static final int ANGLE_SHIFT = 8;
 
+    /**
+     * Kora: for a search whose result is drawn from a camera up to a block away, the angle refinement drops a
+     * straight-through connection only when its axis falls short of the dominant one by more than two blocks (in the
+     * refinement's units, a block is {@code (1 << ANGLE_SHIFT) / 16}): each of the two offsets compared can change by a
+     * block. Zero for a search drawn from its own camera, as upstream.
+     */
+    private static final int LATER_FRAME_ANGLE_SLACK = 2 * ((1 << ANGLE_SHIFT) / 16);
+
+    private int angleSlack;
+
     private static final int DOWN_BIT = 1 << GraphDirection.DOWN;
     private static final int UP_BIT = 1 << GraphDirection.UP;
     private static final int NORTH_BIT = 1 << GraphDirection.NORTH;
@@ -161,6 +171,11 @@ public class OcclusionCuller {
      *                             restrict graph expansion
      * @param recordVisible whether to record the visible cells into the lattice's
      *                      {@code visibleCells} buffer for a subsequent shadow search
+     * @param rasterAllowed Kora: whether this search may use the raster, when there is one (Kora runs it only while
+     *                      the camera holds still, RenderSectionManager)
+     * @param forLaterFrames Kora: whether the result may be drawn from a camera up to a block away (the search off the
+     *                       render thread, RenderSectionManager): the angle refinement then keeps a straight-through
+     *                       connection unless it would drop it from anywhere within that block
      */
     public void findVisible(Visitor visitor,
                             Viewport viewport,
@@ -170,8 +185,11 @@ public class OcclusionCuller {
                             boolean useOcclusionCulling,
                             boolean allowFrustumClamping,
                             boolean recordVisible,
+                            boolean rasterAllowed,
+                            boolean forLaterFrames,
                             int frame)
     {
+        this.angleSlack = forLaterFrames ? LATER_FRAME_ANGLE_SLACK : 0;
         // Pre-size so enqueue is a bare store: at most one entry per installed cell.
         int installed = this.lattice.installedCount;
         if (this.queue.length < installed) {
@@ -206,7 +224,7 @@ public class OcclusionCuller {
             allowFrustumClamping = false;
         }
 
-        this.rasterActive = this.rasterOccluder != null && useOcclusionCulling && viewport.getVpMatrix() != null;
+        this.rasterActive = this.rasterOccluder != null && rasterAllowed && useOcclusionCulling && viewport.getVpMatrix() != null;
 
         if (this.rasterActive) {
             this.rasterBudget.beginFrame(this.maxSquaredChunkDistance(searchDistance));
@@ -265,6 +283,7 @@ public class OcclusionCuller {
         final int camAngleX = angleOrigin(transform.x);
         final int camAngleY = angleOrigin(transform.y);
         final int camAngleZ = angleOrigin(transform.z);
+        final int angleSlack = this.angleSlack;
 
         int head = 0;
         int tail = this.tail;
@@ -353,7 +372,7 @@ public class OcclusionCuller {
             if (useOcclusionCulling) {
                 int incoming = (int) (visitState[idx] & DIR_MASK);
                 connections = VisibilityEncoding.getConnections(
-                        sm & angleRefinementMask(camAngleX, camAngleY, camAngleZ, chunkX, chunkY, chunkZ), incoming);
+                        sm & angleRefinementMask(camAngleX, camAngleY, camAngleZ, chunkX, chunkY, chunkZ, angleSlack), incoming);
             } else {
                 connections = GraphDirectionSet.ALL;
             }
@@ -556,16 +575,17 @@ public class OcclusionCuller {
      * <p>The camera coordinates come from {@link #angleOrigin}; only their differences matter, so the whole
      * test stays in integers.
      */
-    private static long angleRefinementMask(int camAngleX, int camAngleY, int camAngleZ, int chunkX, int chunkY, int chunkZ) {
+    private static long angleRefinementMask(int camAngleX, int camAngleY, int camAngleZ, int chunkX, int chunkY, int chunkZ,
+                                            int slack) {
         int dx = Math.abs((chunkX << ANGLE_SHIFT) - camAngleX);
         int dy = Math.abs((chunkY << ANGLE_SHIFT) - camAngleY);
         int dz = Math.abs((chunkZ << ANGLE_SHIFT) - camAngleZ);
 
-        // One bit per axis, set when some other axis reaches further, taken straight from the sign of the
-        // difference so the whole selector is branchless.
-        int sel = ((dx - Math.max(dy, dz)) >>> 31)
-                | (((dy - Math.max(dx, dz)) >>> 31) << 1)
-                | (((dz - Math.max(dx, dy)) >>> 31) << 2);
+        // One bit per axis, set when some other axis reaches further (Kora: by more than the slack), taken straight
+        // from the sign of the difference so the whole selector is branchless.
+        int sel = ((dx + slack - Math.max(dy, dz)) >>> 31)
+                | (((dy + slack - Math.max(dx, dz)) >>> 31) << 1)
+                | (((dz + slack - Math.max(dx, dy)) >>> 31) << 2);
 
         return ANGLE_REFINEMENT_MASKS[sel];
     }

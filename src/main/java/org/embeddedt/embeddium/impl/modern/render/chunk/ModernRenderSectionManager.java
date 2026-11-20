@@ -29,6 +29,7 @@ import org.embeddedt.embeddium.impl.world.WorldSlice;
 import org.embeddedt.embeddium.impl.world.cloned.ChunkRenderContext;
 import org.embeddedt.embeddium.impl.world.cloned.ClonedChunkSectionCache;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 
 import java.util.Collection;
 import java.util.Iterator;
@@ -104,8 +105,11 @@ public class ModernRenderSectionManager extends RenderSectionManager {
             return null;
         }
 
-        return new ChunkBuilderMeshingTask(render, context, frame, this.cameraPosition,
-                this.useRasterOcclusionCulling());
+        // Kora: the raster's occluders whenever a search can use the raster (also Kora's raster while still), and a
+        // copy of the camera position, which the task reads later on a builder thread while the render thread reuses
+        // its own (RenderSectionManager.cameraPositions).
+        return new ChunkBuilderMeshingTask(render, context, frame, new Vector3d(this.cameraPosition),
+                this.buildsRasterOccluders());
     }
 
     @Override

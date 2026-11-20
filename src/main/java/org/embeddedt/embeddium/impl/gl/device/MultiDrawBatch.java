@@ -47,6 +47,13 @@ public abstract class MultiDrawBatch {
     }
 
     /**
+     * Kora: the section (its index in the region) that the next commands draw, for GPU occlusion culling
+     * (GpuOcclusionCuller), which tests each command's section. Batches that don't keep it ignore it.
+     */
+    public void setSection(int section) {
+    }
+
+    /**
      * Appends one draw command to the batch. If {@code elementCount} is 0, the command is discarded
      * and {@link #size()} does not advance.
      */

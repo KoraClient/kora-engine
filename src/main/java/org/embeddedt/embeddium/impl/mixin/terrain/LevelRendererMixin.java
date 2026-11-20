@@ -2,6 +2,8 @@ package org.embeddedt.embeddium.impl.mixin.terrain;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.opengl.GlTextureView;
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.vertex.PoseStack;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
@@ -22,6 +24,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.server.level.BlockDestructionProgress;
 import net.minecraft.world.phys.Vec3;
+import org.embeddedt.embeddium.impl.blaze3d.CeleritasCommandEncoder;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.render.CeleritasWorldRenderer;
 import org.embeddedt.embeddium.impl.gl.compat.FogHelper;
@@ -220,13 +223,45 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         var cameraPos = this.levelRenderState.cameraRenderState.pos;
         PostmodernRenderPassConfigurationBuilder.PostmodernPipeline.vanillaTerrainSampler = terrainSampler;
         try {
-            for (ChunkSectionLayer layer : group.layers()) {
-                celeritas$renderer.drawChunkLayer(layer, cameraPos.x, cameraPos.y, cameraPos.z);
+            // Kora: with GPU occlusion culling (the engine's GpuOcclusionCuller), the opaque group records the whole
+            // terrain's draw commands and draws its own layers culled against its depth target; the later groups draw
+            // what it recorded. Without it, every layer as before.
+            boolean drawn;
+
+            if (group == ChunkSectionLayerGroup.OPAQUE) {
+                if (this.celeritas$allLayers == null) {
+                    this.celeritas$allLayers = ChunkSectionLayer.values();
+                }
+
+                var depth = group.outputTarget().getDepthTextureView();
+                drawn = depth instanceof GlTextureView glDepth && celeritas$renderer.drawTerrainCulled(group.layers(),
+                        this.celeritas$allLayers, cameraPos.x, cameraPos.y, cameraPos.z,
+                        glDepth.texture().glId(), depth.getWidth(0), depth.getHeight(0));
+
+                // The culler's compute passes bind their programs without Blaze3D's encoder. A terrain pass after them
+                // makes the encoder forget its program as it ends; when none drew (only translucent terrain in view),
+                // this does, so the next draw binds its own.
+                if (drawn) {
+                    ((CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder()).celeritas$invalidateAppliedState();
+                }
+            } else {
+                drawn = celeritas$renderer.drawRecordedLayers(group.layers(), cameraPos.x, cameraPos.y, cameraPos.z);
+            }
+
+            if (!drawn) {
+                for (ChunkSectionLayer layer : group.layers()) {
+                    celeritas$renderer.drawChunkLayer(layer, cameraPos.x, cameraPos.y, cameraPos.z);
+                }
             }
         } finally {
             RenderDevice.exitManagedCode();
         }
     }
+
+    // Kora: every terrain layer, in order (values() copies its array on each call). No initializer: a mixin's
+    // instance fields with initializers and a static initializer don't mix (CLAUDE.md, the mixin check).
+    @Unique
+    private ChunkSectionLayer[] celeritas$allLayers;
 
     // Kora: vanilla 1.21.11's extraction takes no frustum and has no block-entity outlines (NeoForge adds both). It runs
     // every frame, so a variable injector at its end (it has one return) rather than an @Inject, which allocates a

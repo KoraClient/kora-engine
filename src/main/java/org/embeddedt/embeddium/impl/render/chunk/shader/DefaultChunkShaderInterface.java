@@ -41,6 +41,11 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
     // Kora: the section ages' upload buffer, kept (render thread only; the program lives as long as the renderer).
     private FloatBuffer sectionAges;
 
+    // Kora: whether celeritas_ChunkAges holds the maximum age for every section, as set by the last call.
+    private boolean agesSaturated;
+
+    private static final long MAX_CHUNK_AGE_NANOS = TimeUnit.MILLISECONDS.toNanos(MAX_CHUNK_AGE);
+
     public DefaultChunkShaderInterface(ShaderBindingContext context, ChunkShaderOptions options, ChunkShaderEnvironment environment) {
         this.uniformModelViewMatrix = context.bindUniform("u_ModelViewMatrix", GlUniformMatrix4f::new);
         this.uniformProjectionMatrix = context.bindUniform("u_ProjectionMatrix", GlUniformMatrix4f::new);
@@ -111,21 +116,60 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
         if (uniform != null) {
             // Kora: one native buffer kept for the program, instead of a memory stack frame and a new FloatBuffer per
             // region and pass (CLAUDE.md decision 3).
-            FloatBuffer buf = this.sectionAges;
-            if (buf == null || buf.capacity() < loadTimes.length) {
-                if (buf != null) {
-                    org.lwjgl.system.MemoryUtil.memFree(buf);
-                }
-                buf = this.sectionAges = org.lwjgl.system.MemoryUtil.memAllocFloat(loadTimes.length);
-            }
-            buf.clear();
-            buf.limit(loadTimes.length);
+            FloatBuffer buf = this.agesBuffer(loadTimes.length);
             long ptr = LWJGL.memAddress(buf);
             for (long loadTime : loadTimes) {
                 LWJGL.memPutFloat(ptr, (float) Math.min(MAX_CHUNK_AGE, (timestamp - loadTime) / (1000000L)));
                 ptr += 4;
             }
             uniform.set(buf);
+            this.agesSaturated = false;
         }
+    }
+
+    /**
+     * Kora: as {@link #setSectionAges(long, long[])}, knowing the region's newest load time. When even that section is
+     * older than {@link #MAX_CHUNK_AGE}, every age is that maximum, so the program's array is set to it once and left as
+     * it is for the regions drawn after with the same: in a settled view, nearly all of them. Without this, every region
+     * in every pass worked out and uploaded its 256 ages each frame (twice for the opaque passes with GPU culling).
+     */
+    @Override
+    public void setSectionAges(long timestamp, long[] loadTimes, long newestLoadTime) {
+        var uniform = this.uniformChunkAges;
+
+        if (uniform == null) {
+            return;
+        }
+
+        if (timestamp - newestLoadTime < MAX_CHUNK_AGE_NANOS) {
+            this.setSectionAges(timestamp, loadTimes);
+            return;
+        }
+
+        if (this.agesSaturated) {
+            return;
+        }
+
+        FloatBuffer buf = this.agesBuffer(loadTimes.length);
+        long ptr = LWJGL.memAddress(buf);
+        for (int i = 0; i < loadTimes.length; i++) {
+            LWJGL.memPutFloat(ptr, (float) MAX_CHUNK_AGE);
+            ptr += 4;
+        }
+        uniform.set(buf);
+        this.agesSaturated = true;
+    }
+
+    private FloatBuffer agesBuffer(int length) {
+        FloatBuffer buf = this.sectionAges;
+        if (buf == null || buf.capacity() < length) {
+            if (buf != null) {
+                org.lwjgl.system.MemoryUtil.memFree(buf);
+            }
+            buf = this.sectionAges = org.lwjgl.system.MemoryUtil.memAllocFloat(length);
+        }
+        buf.clear();
+        buf.limit(length);
+        return buf;
     }
 }

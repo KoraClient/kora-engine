@@ -44,6 +44,8 @@ public class RenderListManager {
 
     // Non-null for the duration of an in-progress graph search (already completed when the search ran inline).
     private CompletableFuture<VisibleChunkCollector> currentOcclusionFuture;
+    // Kora: a search handed to the graph's search thread without a future (SectionGraph.handOff), not yet joined.
+    private boolean handedOff;
 
     private boolean needsUpdate = true;
 
@@ -113,8 +115,14 @@ public class RenderListManager {
 
     /**
      * Start the terrain search from the camera section. Only valid on the terrain manager.
+     *
+     * @param rasterAllowed Kora: whether the search may use the raster (only while the camera holds still)
+     * @param forLaterFrames Kora: whether the result may be drawn from a camera up to a block away (the search off the
+     *                       render thread), which keeps the search's angle refinement conservative
+     * @param inline Kora: run the search now, on this thread, even when this manager's searches are asynchronous
      */
-    public void startGraphUpdate(Viewport viewport, int frame, int regionIdsLength, float searchDistance, boolean useOcclusionCulling, int targetQueueSize) {
+    public void startGraphUpdate(Viewport viewport, int frame, int regionIdsLength, float searchDistance, boolean useOcclusionCulling,
+                                 boolean rasterAllowed, boolean forLaterFrames, boolean inline, int targetQueueSize) {
         if (this.shadow) {
             throw new IllegalStateException("startGraphUpdate is for the terrain pass; use startShadowGraphUpdate");
         }
@@ -122,8 +130,10 @@ public class RenderListManager {
         this.lattice.ensureWindowCovers(viewport.getChunkCoord(), searchDistance);
 
         this.searchUseOcclusionCulling = useOcclusionCulling;
+        this.searchRasterAllowed = rasterAllowed;
+        this.searchForLaterFrames = forLaterFrames;
         this.searchLightVector = null;
-        this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, searchDistance);
+        this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, searchDistance, inline);
     }
 
     // Kora: the search's parameters, kept in fields for the search task made once below, rather than captured by two
@@ -137,6 +147,10 @@ public class RenderListManager {
     private int searchRegionIdsLength;
     private int searchFrame;
     private boolean searchUseOcclusionCulling;
+    // Kora: whether the terrain search may use the raster (RenderSectionManager: only while the camera holds still), and
+    // whether its result may be drawn from a camera up to a block away (the search off the render thread).
+    private boolean searchRasterAllowed;
+    private boolean searchForLaterFrames;
     private @Nullable Vector3fc searchLightVector;
     private final Supplier<VisibleChunkCollector> searchTask = this::runSearch;
     // An inline search's result, from submitSearch to finishPreviousGraphUpdate (no future needed).
@@ -151,7 +165,8 @@ public class RenderListManager {
                     this.searchRegionIdsLength, this.searchLightVector, this.searchFrame);
         } else {
             this.pendingVisibilitySnapshot = this.lattice.findVisible(visitor, this.searchViewport, this.searchDistance,
-                    this.searchRegionIdsLength, this.searchUseOcclusionCulling, true, this.searchFrame);
+                    this.searchRegionIdsLength, this.searchUseOcclusionCulling, true, this.searchRasterAllowed,
+                    this.searchForLaterFrames, this.searchFrame);
         }
 
         // Sort the rebuild lists here rather than on the render thread when the result is joined
@@ -179,11 +194,12 @@ public class RenderListManager {
 
         this.searchUseOcclusionCulling = false;
         this.searchLightVector = lightVector;
-        this.submitSearch(frame, regionIdsLength, targetQueueSize, shadowViewport, searchDistance);
+        this.submitSearch(frame, regionIdsLength, targetQueueSize, shadowViewport, searchDistance, false);
     }
 
-    private void submitSearch(int frame, int regionIdsLength, int targetQueueSize, Viewport viewport, float searchDistance) {
-        if (this.currentOcclusionFuture != null || this.inlineResult != null) {
+    private void submitSearch(int frame, int regionIdsLength, int targetQueueSize, Viewport viewport, float searchDistance,
+                              boolean inline) {
+        if (this.currentOcclusionFuture != null || this.inlineResult != null || this.handedOff) {
             throw new IllegalStateException("Occlusion work in progress while trying to submit next task");
         }
 
@@ -200,8 +216,13 @@ public class RenderListManager {
 
         this.pendingLastUpdatedFrame = frame;
 
-        if (this.async) {
-            this.currentOcclusionFuture = this.graph.submit(this.searchTask, true);
+        if (this.async && !inline) {
+            // Kora: to the search thread without allocating, where the graph has one (SearchHandoff).
+            if (this.graph.handOff(this.searchTask)) {
+                this.handedOff = true;
+            } else {
+                this.currentOcclusionFuture = this.graph.submit(this.searchTask, true);
+            }
         } else {
             this.inlineResult = this.graph.runInline(this.searchTask);
             this.finishPreviousGraphUpdate();
@@ -216,6 +237,9 @@ public class RenderListManager {
         if (this.inlineResult != null) {
             visitor = this.inlineResult;
             this.inlineResult = null;
+        } else if (this.handedOff) {
+            visitor = this.graph.joinHandedOff();
+            this.handedOff = false;
         } else if (currentOcclusionFuture != null) {
             visitor = currentOcclusionFuture.join();
         }
@@ -244,6 +268,12 @@ public class RenderListManager {
     }
 
     public void destroy() {
+        if (this.handedOff) {
+            this.graph.joinHandedOff();
+            this.handedOff = false;
+            this.graph.onSearchJoined();
+        }
+
         if (currentOcclusionFuture != null) {
             currentOcclusionFuture.join();
             currentOcclusionFuture = null;
