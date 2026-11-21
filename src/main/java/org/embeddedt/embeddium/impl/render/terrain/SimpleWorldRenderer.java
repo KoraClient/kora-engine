@@ -87,6 +87,10 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     protected final CameraState lastCameraState = new CameraState();
     protected boolean hasLastCameraState;
 
+    // Kora: the player view's last view-projection matrix, for telling a still view (prepareFrame).
+    private final org.joml.Matrix4f lastViewMatrix = new org.joml.Matrix4f();
+    private boolean hasLastViewMatrix;
+
     protected Viewport currentViewport;
 
     protected SECTIONMANAGER renderSectionManager;
@@ -189,7 +193,7 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
             this.reload();
         }
 
-        this.prepareFrame(viewport, cameraState, updateChunksImmediately);
+        this.prepareFrame(viewport, viewport, cameraState, updateChunksImmediately);
 
         // After a shadow pass the uploads already happened there; uploading here would join the searches it submitted,
         // which is only worth it for rebuilds the render thread just waited on.
@@ -229,7 +233,7 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
         this.processChunkEvents();
 
-        this.prepareFrame(shadowViewport, cameraState, false);
+        this.prepareFrame(shadowViewport, playerViewport, cameraState, false);
 
         this.renderSectionManager.uploadChunks();
 
@@ -239,7 +243,8 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     }
 
     // Steps common to both passes: camera-change detection, async task draining and chunk build scheduling.
-    private void prepareFrame(Viewport viewport, CameraState cameraState, boolean updateChunksImmediately) {
+    // Kora: playerViewport is the player's view either way, for telling a still view.
+    private void prepareFrame(Viewport viewport, Viewport playerViewport, CameraState cameraState, boolean updateChunksImmediately) {
         boolean dirty = !this.hasLastCameraState || !this.lastCameraState.equals(cameraState);
 
         if (dirty) {
@@ -248,8 +253,20 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
             this.hasLastCameraState = true;
         }
 
-        // Kora: the raster held to still views searches again once the camera stops (RenderSectionManager).
-        this.renderSectionManager.setCameraStill(!dirty);
+        // Kora: the raster held to still views searches again once the camera stops (RenderSectionManager). Still means
+        // the view itself is unchanged, not only the camera: view bobbing settles for a moment after the player stops, and
+        // field-of-view effects play, changing the view-projection matrix without moving or turning the camera, and the
+        // raster's search while still is for that one view.
+        boolean viewChanged = dirty;
+        org.joml.Matrix4fc viewMatrix = playerViewport.getVpMatrix();
+
+        if (viewMatrix != null && (!this.hasLastViewMatrix || !this.lastViewMatrix.equals(viewMatrix, 0.0f))) {
+            this.lastViewMatrix.set(viewMatrix);
+            this.hasLastViewMatrix = true;
+            viewChanged = true;
+        }
+
+        this.renderSectionManager.setCameraStill(!viewChanged);
 
         this.currentViewport = viewport;
 

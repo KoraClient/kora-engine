@@ -23,6 +23,12 @@ the files or in `src/main/resources/licenses/`):
 
 Kora's own code outside this module talks to the engine only through its API; it is not part of this library.
 
+The jar carries the license texts (`COPYING`, `COPYING.LESSER`, and `licenses/` with bitraster's Apache-2.0 text,
+`bitraster-apache-2.0.txt`), as upstream's jar does. **Before a build goes to players** (CLAUDE.md decision 10, the
+owner's step): this module's source, as built, must be offered with it, so `engine/` with its history gets published
+and the jar's `sources_url` (`fabric.mod.json`, from `build.gradle.kts`, now upstream's) points at it; players must
+also be able to swap the engine's jar for one built from modified source, which the nested jar allows.
+
 ## How the module came from upstream
 
 Upstream keeps every Minecraft version and loader in one tree with Stonecutter: version gates in comments
@@ -237,13 +243,41 @@ The commits after the import hold every change; in short:
     Blaze3D's encoder forget its applied program (the compute passes bind theirs without it), and draws the later
     groups from the recording, falling back to the per-layer draws when culling isn't there.
 - **The raster only while the camera holds still** (Phase 2, docs/PHASE2.md 1; Kora's own): where the GPU can't cull,
-  the raster occlusion culling runs in the searches made while the camera has stood still for 100 ms, not in those
+  the raster occlusion culling runs in the searches made while the view has stood still for 100 ms, not in those
   made while it moves, where it costs the render thread most (`RenderSectionManager.setCameraStill`, called each frame
   from `SimpleWorldRenderer.prepareFrame`; the first such frame searches again when the last search ran without it).
   The chunk builds make the raster's occluders whenever a search can use them (`buildsRasterOccluders`). The options
   file's `use_raster_occlusion_culling` keeps upstream's raster in every search; `-Dkora.engine.stillRaster=true|false`
   sets Kora's either way. Changed: `OcclusionCuller.findVisible`, `SectionLattice.findVisible` and
   `RenderListManager.startGraphUpdate` take whether the search may use the raster.
+  - **For that view alone** (after Phase 2's closing): a search off the render thread is drawn by later frames, so a
+    still search's raster was drawn for a frame or two by a camera that had started to move. The search made with the
+    raster while still is now exact (`SearchFrustum.widen`'s `exact`: no margins), and the first frame whose view
+    differs at all searches on the render thread (`SearchFrustum.isWithinMargin` compares the camera and the
+    view-projection matrix). Still means the view itself is unchanged, the matrix too (`SimpleWorldRenderer.prepareFrame`):
+    view bobbing settles for a moment after the player stops, and field-of-view effects play, without the camera
+    moving or turning; a view that changes after a still search searches again at once (`setCameraStill`).
+- **The raster with shrunk occluders, in motion** (Phase 2, docs/PHASE2.md 1; Kora's own, on grondag's bitraster; on by
+  default where the raster runs while still, `-Dkora.engine.rasterInMotion=false` turns it off): the raster in every
+  search off the render thread, the camera moving or not. Such a search is drawn by a later frame, whose camera may have moved by up to the search's margin
+  (`SearchFrustum.moveMargin`), so the raster may hide only what stays hidden from there. It draws each occluder box
+  shrunk by that distance (`RenderSectionManager.rasterErosion`: the margin, half of it again for view bobbing, and a
+  sixty-fourth of a block) on its exposed faces, and grown into the opaque blocks past its backed faces by a block less
+  the distance, within its section (`BoxOccluder.occlude`, `setErosion`). Grown by the distance again, what the buffer
+  holds lies within opaque blocks, so a ray from the search's camera that meets it passes, from any camera within the
+  distance, through an opaque block: what it hides from the one is hidden from the other. A box the buffer can't hold
+  whole (off it, or past the near plane) counts as visible (`BoxOccluder.isBoxVisibleOrClipped`). The chunk builds mark
+  each box's backed faces: those it can grow a block past and hold only opaque blocks, its section's own and the next
+  sections' from the build's world slice, with the edges and corners between two or three backed faces
+  (`OccluderBoxes`; a face on its section's side stays where it is, since grown it would cover a section tested after
+  it). Boxes are packed with four bits a coordinate and six for the backed faces (`PackedBox.packOccluder`), and the
+  rasterizer takes positions as floats. Such a search tests every section but draws occluders only out to a distance
+  (`OcclusionCuller.findVisible`'s draw limit, its buffer sized to it): drawing is most of the raster's cost, and in
+  flight what hides anything lies far off. The distance follows how long before the render thread came to join it the
+  last search ended (`RenderListManager.lastSearchSlackNanos`, `RenderSectionManager.nextRasterDrawLimit`);
+  `-Dkora.engine.rasterDrawLimit=<squared distance in sections>` holds it, for measuring. Searches on the render thread
+  keep the raster only while still. `tools/engine/CheckOccluders.java` checks the backed faces, the shrunk boxes and
+  the raster's result from moved cameras on random worlds.
 - **The section search off the render thread** (Phase 2, docs/PHASE2.md 1; Kora's own on upstream's asynchronous
   search): while the camera moves little, each frame draws the search the frame before started on the search thread
   (`RenderSectionManager`: the terrain manager is asynchronous, `-Dkora.engine.asyncSearch=false` keeps every search on

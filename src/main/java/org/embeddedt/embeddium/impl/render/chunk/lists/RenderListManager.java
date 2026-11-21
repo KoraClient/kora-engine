@@ -116,13 +116,18 @@ public class RenderListManager {
     /**
      * Start the terrain search from the camera section. Only valid on the terrain manager.
      *
-     * @param rasterAllowed Kora: whether the search may use the raster (only while the camera holds still)
+     * @param rasterAllowed Kora: whether the search may use the raster (by default only while the camera holds still)
      * @param forLaterFrames Kora: whether the result may be drawn from a camera up to a block away (the search off the
      *                       render thread), which keeps the search's angle refinement conservative
+     * @param rasterErosion Kora: how far in blocks the camera that draws the result may be from this one, for the raster
+     *                      (OcclusionCuller#findVisible)
+     * @param rasterDrawLimit Kora: the squared distance in sections out to which the raster draws occluders, testing every
+     *                        section, or -1 for its own budget (OcclusionCuller#findVisible)
      * @param inline Kora: run the search now, on this thread, even when this manager's searches are asynchronous
      */
     public void startGraphUpdate(Viewport viewport, int frame, int regionIdsLength, float searchDistance, boolean useOcclusionCulling,
-                                 boolean rasterAllowed, boolean forLaterFrames, boolean inline, int targetQueueSize) {
+                                 boolean rasterAllowed, boolean forLaterFrames, float rasterErosion, int rasterDrawLimit,
+                                 boolean inline, int targetQueueSize) {
         if (this.shadow) {
             throw new IllegalStateException("startGraphUpdate is for the terrain pass; use startShadowGraphUpdate");
         }
@@ -132,6 +137,8 @@ public class RenderListManager {
         this.searchUseOcclusionCulling = useOcclusionCulling;
         this.searchRasterAllowed = rasterAllowed;
         this.searchForLaterFrames = forLaterFrames;
+        this.searchRasterErosion = rasterErosion;
+        this.searchRasterDrawLimit = rasterDrawLimit;
         this.searchLightVector = null;
         this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, searchDistance, inline);
     }
@@ -147,11 +154,19 @@ public class RenderListManager {
     private int searchRegionIdsLength;
     private int searchFrame;
     private boolean searchUseOcclusionCulling;
-    // Kora: whether the terrain search may use the raster (RenderSectionManager: only while the camera holds still), and
-    // whether its result may be drawn from a camera up to a block away (the search off the render thread).
+    // Kora: whether the terrain search may use the raster (RenderSectionManager: by default only while the camera holds
+    // still), whether its result may be drawn from a camera up to a block away (the search off the render thread), and
+    // how far that camera may be, for the raster.
     private boolean searchRasterAllowed;
     private boolean searchForLaterFrames;
+    private float searchRasterErosion;
+    private int searchRasterDrawLimit = -1;
     private @Nullable Vector3fc searchLightVector;
+    // Kora: when the last search ended, written by it and read after it's joined (the join orders it), and when the render
+    // thread came to join a search off it (lastSearchSlackNanos).
+    private long searchEndNanos;
+    private long joinNanos;
+    private boolean lastJoinTimed;
     private final Supplier<VisibleChunkCollector> searchTask = this::runSearch;
     // An inline search's result, from submitSearch to finishPreviousGraphUpdate (no future needed).
     private @Nullable VisibleChunkCollector inlineResult;
@@ -166,7 +181,7 @@ public class RenderListManager {
         } else {
             this.pendingVisibilitySnapshot = this.lattice.findVisible(visitor, this.searchViewport, this.searchDistance,
                     this.searchRegionIdsLength, this.searchUseOcclusionCulling, true, this.searchRasterAllowed,
-                    this.searchForLaterFrames, this.searchFrame);
+                    this.searchForLaterFrames, this.searchRasterErosion, this.searchRasterDrawLimit, this.searchFrame);
         }
 
         // Sort the rebuild lists here rather than on the render thread when the result is joined
@@ -178,7 +193,16 @@ public class RenderListManager {
             this.sectionTicker.onRenderListUpdated(visitor.getSortedRenderLists());
         }
 
+        this.searchEndNanos = System.nanoTime();
         return visitor;
+    }
+
+    /**
+     * Kora: how long before the render thread came to join it the last search off the render thread had ended, in
+     * nanoseconds (negative: the render thread waited for it), or {@link Long#MIN_VALUE} if the last search ran inline.
+     */
+    public long lastSearchSlackNanos() {
+        return this.lastJoinTimed ? this.joinNanos - this.searchEndNanos : Long.MIN_VALUE;
     }
 
     /**
@@ -237,11 +261,16 @@ public class RenderListManager {
         if (this.inlineResult != null) {
             visitor = this.inlineResult;
             this.inlineResult = null;
+            this.lastJoinTimed = false;
         } else if (this.handedOff) {
+            this.joinNanos = System.nanoTime();
             visitor = this.graph.joinHandedOff();
             this.handedOff = false;
+            this.lastJoinTimed = true;
         } else if (currentOcclusionFuture != null) {
+            this.joinNanos = System.nanoTime();
             visitor = currentOcclusionFuture.join();
+            this.lastJoinTimed = true;
         }
 
         if (visitor != null) {

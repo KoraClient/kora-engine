@@ -130,6 +130,8 @@ public class OcclusionCuller {
     private final @Nullable RasterOccluder rasterOccluder;
     private final RasterBudget rasterBudget = new RasterBudget();
     private boolean rasterActive;
+    // Kora: this search's draw limit (findVisible), or -1 for the budget.
+    private int rasterDrawLimit = -1;
 
     private boolean isCameraInUnloadedSection;
     private boolean isMultiRootSearch;
@@ -171,11 +173,18 @@ public class OcclusionCuller {
      *                             restrict graph expansion
      * @param recordVisible whether to record the visible cells into the lattice's
      *                      {@code visibleCells} buffer for a subsequent shadow search
-     * @param rasterAllowed Kora: whether this search may use the raster, when there is one (Kora runs it only while
-     *                      the camera holds still, RenderSectionManager)
+     * @param rasterAllowed Kora: whether this search may use the raster, when there is one (by default Kora runs it only
+     *                      while the camera holds still, RenderSectionManager)
      * @param forLaterFrames Kora: whether the result may be drawn from a camera up to a block away (the search off the
      *                       render thread, RenderSectionManager): the angle refinement then keeps a straight-through
      *                       connection unless it would drop it from anywhere within that block
+     * @param rasterErosion Kora: how far in blocks the camera that draws the result may be from the viewport's, for the
+     *                      raster, which then shrinks its occluders by that much and counts what its buffer doesn't
+     *                      hold as visible (BoxOccluder#setErosion); zero when only this camera draws it
+     * @param rasterDrawLimit Kora: -1 to ration the raster by its budget (RasterBudget, as upstream does), else the
+     *                        squared distance in sections out to which it draws occluders, testing every section: drawing
+     *                        is most of its cost, and what it hides is mostly far (RenderSectionManager sets the limit by
+     *                        the time the searches take)
      */
     public void findVisible(Visitor visitor,
                             Viewport viewport,
@@ -187,6 +196,8 @@ public class OcclusionCuller {
                             boolean recordVisible,
                             boolean rasterAllowed,
                             boolean forLaterFrames,
+                            float rasterErosion,
+                            int rasterDrawLimit,
                             int frame)
     {
         this.angleSlack = forLaterFrames ? LATER_FRAME_ANGLE_SLACK : 0;
@@ -225,16 +236,26 @@ public class OcclusionCuller {
         }
 
         this.rasterActive = this.rasterOccluder != null && rasterAllowed && useOcclusionCulling && viewport.getVpMatrix() != null;
+        this.rasterDrawLimit = rasterDrawLimit;
 
         if (this.rasterActive) {
-            this.rasterBudget.beginFrame(this.maxSquaredChunkDistance(searchDistance));
-            this.rasterOccluder.prepareScene(frame, viewport, this.rasterTestDistance(searchDistance));
+            float testDistance;
+
+            if (rasterDrawLimit < 0) {
+                this.rasterBudget.beginFrame(reachableSquaredChunkDistance(searchDistance));
+                testDistance = this.rasterTestDistance(searchDistance);
+            } else {
+                // a gap between occluders needs a pixel where the farthest are drawn, not where the tested sections are
+                testDistance = limitDistance(rasterDrawLimit, searchDistance);
+            }
+
+            this.rasterOccluder.prepareScene(frame, viewport, testDistance, rasterErosion);
             this.occludeCameraSection(viewport);
         }
 
         this.process(visitor, viewport, searchDistance, useOcclusionCulling, allowFrustumClamping, frame);
 
-        if (this.rasterActive) {
+        if (this.rasterActive && rasterDrawLimit < 0) {
             this.rasterBudget.endFrame(this.visibleCount);
         }
 
@@ -407,7 +428,7 @@ public class OcclusionCuller {
     }
 
     /** An upper bound on the squared chunk distance of any section the search can reach. */
-    private int maxSquaredChunkDistance(float searchDistance) {
+    public static int reachableSquaredChunkDistance(float searchDistance) {
         // the distance test is cylindrical, so dy is bounded by the search distance, not the world height
         int radius = (int) Math.ceil(searchDistance / 16.0f) + 2;
         return 2 * radius * radius;
@@ -415,14 +436,17 @@ public class OcclusionCuller {
 
     /** Farthest distance in blocks at which this search will test a section, for sizing the coverage buffer. */
     private float rasterTestDistance(float searchDistance) {
-        int testable = this.rasterBudget.testableLimit();
+        return limitDistance(this.rasterBudget.testableLimit(), searchDistance);
+    }
 
-        if (testable == RasterBudget.UNBOUNDED) {
+    /** The distance in blocks out to a squared distance in sections, for sizing the coverage buffer. */
+    private static float limitDistance(int squaredChunkDist, float searchDistance) {
+        if (squaredChunkDist == RasterBudget.UNBOUNDED) {
             return searchDistance;
         }
 
         // one chunk of slack, since the squared distance is measured between section origins
-        return Math.min(searchDistance, ((float) Math.sqrt(testable) + 1.0f) * 16.0f);
+        return Math.min(searchDistance, ((float) Math.sqrt(squaredChunkDist) + 1.0f) * 16.0f);
     }
 
     private void occludeCameraSection(Viewport viewport) {
@@ -466,10 +490,12 @@ public class OcclusionCuller {
 
         // Near sections are always drawn (and never tested, see testSection). Farther ones are rationed by the
         // budget: one beyond its limit is neither tested nor drawn, which is conservative for a coverage-only
-        // buffer, and costs nothing.
+        // buffer, and costs nothing. Kora: with a draw limit instead, every section is tested and only those within
+        // it are drawn.
         boolean near = squaredChunkDist <= RasterOccluder.NEAR_SQUARED_CHUNK_DIST;
+        int drawLimit = this.rasterDrawLimit;
 
-        if (!near && !this.rasterBudget.shouldTest(squaredChunkDist)) {
+        if (drawLimit < 0 && !near && !this.rasterBudget.shouldTest(squaredChunkDist)) {
             if (AbstractRasterizer.STATS) RasterOccluder.STAT_BUDGET_SKIP++;
             return RasterOccluder.SectionVisibility.VISIBLE;
         }
@@ -481,10 +507,10 @@ public class OcclusionCuller {
                 squaredChunkDist, occluderBounds[idx]);
 
         if (result == RasterOccluder.SectionVisibility.VISIBLE) {
-            if (hasGeometry) {
+            if (hasGeometry && (drawLimit < 0 || squaredChunkDist <= drawLimit)) {
                 occluder.occludeSection(occluderData[idx]);
             }
-        } else {
+        } else if (drawLimit < 0) {
             this.rasterBudget.recordCulled();
         }
 

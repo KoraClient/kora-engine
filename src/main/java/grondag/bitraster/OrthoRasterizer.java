@@ -38,7 +38,7 @@ public final class OrthoRasterizer extends AbstractRasterizer {
 	}
 
 	@Override
-	boolean setupBoxVertices(int[] corners, int x0, int y0, int z0, int x1, int y1, int z1) {
+	boolean setupBoxVertices(int[] corners, float x0, float y0, float z0, float x1, float y1, float z1) {
 		transformBoxCorners(x0, y0, z0, x1, y1, z1);
 
 		final int[] data = vertexData;
@@ -70,7 +70,7 @@ public final class OrthoRasterizer extends AbstractRasterizer {
 		return isProjectedPointClear(tx, ty, 1f);
 	}
 
-	@Override void setupVertex(final int baseIndex, final int x, final int y, final int z) {
+	@Override void setupVertex(final int baseIndex, final float x, final float y, final float z) {
 		final int[] data = vertexData;
 
 		final float fx = x + offsetX;

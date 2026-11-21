@@ -198,7 +198,9 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
         }
 
         if (this.rasterOcclusion) {
-            renderData.occluderBoxes = occluder.computeOccluderBoxes();
+            // Kora: the blocks just past the section, read as the section's own are marked opaque (OccluderBoxes)
+            renderData.occluderBoxes = occluder.computeOccluderBoxes(
+                    (x, y, z) -> slice.getBlockState(minX + x, minY + y, minZ + z).isSolidRender());
         }
 
         renderData.visibilityData = occluder.computeVisibilityEncoding();

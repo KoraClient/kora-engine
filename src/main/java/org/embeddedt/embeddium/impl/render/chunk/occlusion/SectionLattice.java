@@ -506,11 +506,14 @@ public final class SectionLattice {
                                           boolean allowFrustumClamping,
                                           boolean rasterAllowed,
                                           boolean forLaterFrames,
+                                          float rasterErosion,
+                                          int rasterDrawLimit,
                                           int frame) {
         // Only a lattice that serves a shadow pass has a consumer for the root set, and recording it costs a store
         // per visible cell. Without shaders there is nobody to read it, so the search does not build it.
         this.culler.findVisible(visitor, viewport, this.visitState, searchDistance, numRegions,
-                useOcclusionCulling, allowFrustumClamping, this.shadowCuller != null, rasterAllowed, forLaterFrames, frame);
+                useOcclusionCulling, allowFrustumClamping, this.shadowCuller != null, rasterAllowed, forLaterFrames,
+                rasterErosion, rasterDrawLimit, frame);
 
         return this.snapshot(this.visitState, this.mainSnapshotBuffers);
     }
@@ -554,7 +557,7 @@ public final class SectionLattice {
                     lightVector.x(), lightVector.y(), lightVector.z(), frame);
         } else {
             this.culler.findVisible(visitor, viewport, this.shadowVisitState, searchDistance, numRegions,
-                    false, false, false, false, false, frame);
+                    false, false, false, false, false, 0f, -1, frame);
         }
 
         return this.snapshot(this.shadowVisitState, this.shadowSnapshotBuffers);

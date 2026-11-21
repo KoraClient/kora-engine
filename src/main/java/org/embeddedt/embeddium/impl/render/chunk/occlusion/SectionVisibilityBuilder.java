@@ -76,21 +76,25 @@ public class SectionVisibilityBuilder {
         this.renderableBounds.mark(SECTION_AXIS_MASK, SECTION_AXIS_MASK, SECTION_AXIS_MASK);
     }
 
-    public int @Nullable [] computeOccluderBoxes() {
-        return dataFrom(this.blocks, this.renderableBounds);
+    /**
+     * @param neighbors Kora: the opacity of the blocks just past the section, which decides how far the raster may leave
+     *                  each box's faces when it runs for a camera that may move (OccluderBoxes)
+     */
+    public int @Nullable [] computeOccluderBoxes(OccluderBoxes.NeighborOpacity neighbors) {
+        return dataFrom(this.blocks, this.renderableBounds, neighbors);
     }
 
     static int bounds(int[] data) {
         return data[0];
     }
 
-    private static int @Nullable [] dataFrom(BitSet blocks, RenderableBounds bounds) {
+    private static int @Nullable [] dataFrom(BitSet blocks, RenderableBounds bounds, OccluderBoxes.NeighborOpacity neighbors) {
         if (blocks.isEmpty() && bounds.isEmpty()) {
             return null;
         }
 
         int[] boxes = blocks.isEmpty() ? null
-                : OccluderBoxes.from(Arrays.copyOf(blocks.toLongArray(), BoxFinder.INTERIOR_CACHE_WORDS));
+                : OccluderBoxes.from(Arrays.copyOf(blocks.toLongArray(), BoxFinder.INTERIOR_CACHE_WORDS), neighbors);
 
         int count = boxes == null ? 0 : boxes.length;
         int[] data = new int[count + 1];

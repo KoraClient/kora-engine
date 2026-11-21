@@ -46,6 +46,16 @@ loom {
     accessWidenerPath = file("src/main/resources/embeddium.accesswidener")
 }
 
+// The license texts travel with the jar, as upstream's do: LGPL-3.0 asks for the GPL's and the LGPL's text beside the
+// object code (COPYING, COPYING.LESSER), and bitraster's Apache-2.0 for its own, which upstream keeps beside its source.
+tasks.jar {
+    from("COPYING", "COPYING.LESSER")
+    from("src/main/java/grondag/bitraster/LICENSE") {
+        into("licenses")
+        rename { "bitraster-apache-2.0.txt" }
+    }
+}
+
 // Upstream's resource processing for a Fabric target (buildSrc's celeritas.platform-conventions): its gradle.properties
 // values into fabric.mod.json and the mixin config, then the mixin configs listed in fabric.mod.json.
 tasks.processResources {

@@ -39,8 +39,8 @@ public final class RasterOccluder extends BoxOccluder {
     }
 
     @Override
-    public void occludeBox(int packedBox) {
-        occludeFromPerspective(packedBox);
+    public void occludeBox(float x0, float y0, float z0, float x1, float y1, float z1) {
+        occludeFromPerspective(x0, y0, z0, x1, y1, z1);
     }
 
     /**
@@ -51,8 +51,10 @@ public final class RasterOccluder extends BoxOccluder {
      * @param testDistance farthest distance in blocks at which a section will be tested this search; the buffer
      *                     is sized to resolve one-block gaps out to it, so a search that tests only nearby
      *                     sections gets a smaller buffer and draws its occluders into fewer tiles
+     * @param erosion Kora: how far in blocks the camera that draws the search's result may be from the viewport's
+     *                (the search off the render thread), zero if it's the same camera; see {@link #setErosion}
      */
-    public void prepareScene(int viewVersion, Viewport viewport, float testDistance) {
+    public void prepareScene(int viewVersion, Viewport viewport, float testDistance, float erosion) {
         Matrix4fc vpMatrix = viewport.getVpMatrix();
 
         if (vpMatrix == null) {
@@ -62,6 +64,7 @@ public final class RasterOccluder extends BoxOccluder {
         var transform = viewport.getTransform();
 
         this.backtrackCount = 0;
+        setErosion(erosion);
 
         chooseBufferSize(vpMatrix, testDistance);
         invalidate();
@@ -212,8 +215,11 @@ public final class RasterOccluder extends BoxOccluder {
             return SectionVisibility.VISIBLE;
         }
 
+        // Kora: for a camera that may have moved (erosion() above zero), what the buffer doesn't hold is visible
+        boolean moving = erosion() != 0f;
+
         // no world-space fuzz: RenderableBounds already carries the model extent
-        if (isBoxVisible(bounds, 0)) {
+        if (moving ? isBoxVisibleOrClipped(bounds) : isBoxVisible(bounds, 0)) {
             return SectionVisibility.VISIBLE;
         }
 
@@ -222,7 +228,8 @@ public final class RasterOccluder extends BoxOccluder {
         }
 
         // only worth asking when the bounds were tighter than the section itself
-        if (bounds != PackedBox.FULL_BOX && (isBoxCenterClear(PackedBox.FULL_BOX) || isBoxVisible(PackedBox.FULL_BOX, 0))) {
+        if (bounds != PackedBox.FULL_BOX && (isBoxCenterClear(PackedBox.FULL_BOX)
+                || (moving ? isBoxVisibleOrClipped(PackedBox.FULL_BOX) : isBoxVisible(PackedBox.FULL_BOX, 0)))) {
             return SectionVisibility.TRAVERSABLE;
         }
 

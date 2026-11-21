@@ -18,6 +18,8 @@ import org.joml.Matrix4fc;
  * between {@link #MIN_MARGIN_DEGREES} and {@link #MAX_MARGIN_DEGREES} of turn and {@link #MIN_PULL_BACK} and
  * {@link #MAX_PULL_BACK} blocks of pull. A straight flight that doesn't turn widens the search by almost nothing; a camera
  * that starts turning faster than the margin searches on the render thread for a frame or two, until the margin follows.
+ * A search made with no margins ({@link #widen}'s exact) is drawn only by frames with its very camera and view: the next
+ * frame that moves or turns at all searches on the render thread.
  * <p>
  * The view direction and the field of view come from the frustum's view-projection matrix (projection times the
  * camera's rotation): its last row is the view direction, and its first two rows' lengths are the projection's scales,
@@ -54,6 +56,10 @@ public final class SearchFrustum {
     private double searchTanX, searchTanY;
     private double searchTurnMargin;
     private double searchMoveMargin;
+    // Kora: a search for its own camera alone (widen's exact), and that camera's view-projection matrix, which a frame
+    // must match to draw it.
+    private boolean searchExact;
+    private final Matrix4f searchMatrix = new Matrix4f();
 
     // The camera's recent turn (radians) and move (blocks) from one search to the next.
     private double recentTurn;
@@ -97,6 +103,10 @@ public final class SearchFrustum {
         this.recentTurn = Math.max(turn, this.recentTurn * MOTION_FADE);
         this.recentMove = Math.max(move, this.recentMove * MOTION_FADE);
 
+        if (this.searchExact) {
+            return move == 0.0 && this.searchMatrix.equals(vp, 0.0f);
+        }
+
         if (PositionUtil.posToSectionCoord(x) != this.searchSectionX || PositionUtil.posToSectionCoord(y) != this.searchSectionY
                 || PositionUtil.posToSectionCoord(z) != this.searchSectionZ) {
             return false;
@@ -117,8 +127,11 @@ public final class SearchFrustum {
      * {@return a viewport like {@code view} for the search, with its frustum widened by margins that follow the camera's
      * recent motion} Remembers the view and the margins as the last search's. Without a view-projection matrix the view
      * is returned as it is, and the next frame searches on the render thread.
+     *
+     * @param exact Kora: no margins: only a frame with this very camera and view draws the search (the raster's search
+     *              while the camera holds still, which can then cull for this camera alone; RenderSectionManager)
      */
-    public Viewport widen(Viewport view) {
+    public Viewport widen(Viewport view, boolean exact) {
         Matrix4fc vp = view.getVpMatrix();
 
         if (vp == null) {
@@ -146,10 +159,10 @@ public final class SearchFrustum {
         double sine = Math.sin(Math.min(angleX, angleY));
 
         // Twice the recent motion: the camera keeps the search's view for a frame as long as it doesn't speed up past it.
-        double turnMargin = Math.max(MIN_MARGIN, Math.min(MAX_MARGIN, 2.0 * this.recentTurn));
+        double turnMargin = exact ? 0.0 : Math.max(MIN_MARGIN, Math.min(MAX_MARGIN, 2.0 * this.recentTurn));
         // Pulling the apex back moves the narrower side plane out by the pull times its half-angle's sine; the camera may
         // move half of that (the other half for the planes' turn and the matrix's float rounding).
-        double pullBack = Math.max(MIN_PULL_BACK, Math.min(MAX_PULL_BACK, 4.0 * this.recentMove / sine));
+        double pullBack = exact ? 0.0 : Math.max(MIN_PULL_BACK, Math.min(MAX_PULL_BACK, 4.0 * this.recentMove / sine));
 
         // Each clip-space side scaled down so the plane turns out by the margin: tan(a) / tan(a + margin).
         float scaleX = (float) (tanX / Math.tan(Math.min(angleX + turnMargin, Math.PI / 2 - 1.0e-3)));
@@ -188,8 +201,18 @@ public final class SearchFrustum {
         this.searchTanY = tanY;
         this.searchTurnMargin = turnMargin;
         this.searchMoveMargin = 0.5 * pullBack * sine;
+        this.searchExact = exact;
+        this.searchMatrix.set(vp);
 
         return viewport;
+    }
+
+    /**
+     * {@return how far in blocks a camera may have moved from the last search's and still draw it ({@link #isWithinMargin}),
+     * or zero if no frame will} Only frames whose camera is within it draw the search.
+     */
+    public double moveMargin() {
+        return this.hasSearch ? this.searchMoveMargin : 0.0;
     }
 
     /** Forgets the last search, so the next frame searches on the render thread. */

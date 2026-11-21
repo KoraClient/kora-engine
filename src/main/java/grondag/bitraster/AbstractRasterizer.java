@@ -1292,7 +1292,9 @@ public abstract class AbstractRasterizer {
 		}
 	}
 
-	abstract void setupVertex(int baseIndex, int x, int y, int z);
+	// KORA: region-relative positions are floats, so a box can be drawn with its faces moved by part of a block
+	// (BoxOccluder#occlude); whole-block callers pass ints, which convert exactly.
+	abstract void setupVertex(int baseIndex, float x, float y, float z);
 
 	/**
 	 * True if the pixel under the given region-relative point is known to be clear. False when the point is
@@ -1304,13 +1306,36 @@ public abstract class AbstractRasterizer {
 	 * Projects the listed corners of a region-relative box. Corner slots are laid out as V<x><y><z>, so the
 	 * slot index selects which extent each axis takes. Returns false if any listed corner needs near clipping.
 	 */
-	abstract boolean setupBoxVertices(int[] corners, int x0, int y0, int z0, int x1, int y1, int z1);
+	abstract boolean setupBoxVertices(int[] corners, float x0, float y0, float z0, float x1, float y1, float z1);
+
+	/**
+	 * KORA: whether every listed vertex, projected by {@link #setupBoxVertices}, lies inside the buffer, so the polygon
+	 * through them lies wholly on it. A vertex on the edge counts as outside: rounding to the buffer's precision puts a
+	 * vertex just past it there too.
+	 */
+	final boolean areVerticesOnBuffer(int[] vertices, int count) {
+		final int[] data = vertexData;
+		final int preciseWidth = this.preciseWidth;
+		final int preciseHeight = this.preciseHeight;
+
+		for (int i = 0; i < count; i++) {
+			final int v = vertices[i];
+			final int px = data[v + PV_PX];
+			final int py = data[v + PV_PY];
+
+			if (px <= 0 || py <= 0 || px >= preciseWidth || py >= preciseHeight) {
+				return false;
+			}
+		}
+
+		return true;
+	}
 
 	/** Scratch clip-space coordinates of a box's eight corners, indexed by corner in slot order. */
 	protected final float[] cornerX = new float[8], cornerY = new float[8], cornerZ = new float[8], cornerW = new float[8];
 
 	/** Fills the corner scratch arrays from one transformed corner and the three axis deltas. */
-	final void transformBoxCorners(int x0, int y0, int z0, int x1, int y1, int z1) {
+	final void transformBoxCorners(float x0, float y0, float z0, float x1, float y1, float z1) {
 		final float fx = x0 + offsetX;
 		final float fy = y0 + offsetY;
 		final float fz = z0 + offsetZ;

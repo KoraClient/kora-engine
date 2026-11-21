@@ -28,6 +28,8 @@ import org.embeddedt.embeddium.impl.render.chunk.lists.SectionTicker;
 import org.embeddedt.embeddium.impl.render.chunk.lists.SortedRenderLists;
 import org.embeddedt.embeddium.impl.render.chunk.metrics.RenderSectionMetricsTracker;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.OcclusionCuller;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.RasterBudget;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegionManager;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
@@ -197,7 +199,8 @@ public abstract class RenderSectionManager {
     private final boolean stillRaster;
     private boolean cameraStill;
     private long cameraMovedAt;
-    private boolean lastSearchRaster = true;
+    // Kora: whether the last search ran the raster for its own camera alone (createTerrainRenderList's exact).
+    private boolean lastSearchExact;
 
     // Still means unmoved for this long, not since the last frame: the game's timer counts milliseconds, so above
     // 1000 FPS a flying camera often stands still for a frame.
@@ -230,9 +233,12 @@ public abstract class RenderSectionManager {
     }
 
     /**
-     * Kora: called every frame with whether the camera is where it was last frame. The camera is still once it has
-     * stood for {@link #STILL_NANOS}: GPU culling runs then (by default only then), and with the raster held to still
-     * views, the first still frame searches again, with the raster, when the last search ran without it.
+     * Kora: called every frame with whether the view is as it was last frame (the camera's position and turn, and the
+     * view-projection matrix: SimpleWorldRenderer.prepareFrame). The camera is still once it has stood for
+     * {@link #STILL_NANOS}: GPU culling runs then (by default only then), and with the raster held to still views, the
+     * first still frame searches again, with the raster for that view alone, when the last search didn't. A view that
+     * changes after such a search searches again at once, on the render thread (SearchFrustum's exact search): view
+     * bobbing settling and field-of-view effects change the view without moving the camera, which alone wouldn't.
      */
     public void setCameraStill(boolean unmoved) {
         long now = System.nanoTime();
@@ -240,12 +246,17 @@ public abstract class RenderSectionManager {
         if (!unmoved) {
             this.cameraMovedAt = now;
             this.cameraStill = false;
+
+            if (this.lastSearchExact) {
+                this.markGraphDirty();
+            }
+
             return;
         }
 
         this.cameraStill = now - this.cameraMovedAt >= STILL_NANOS;
 
-        if (this.stillRaster && this.cameraStill && !this.lastSearchRaster) {
+        if (this.buildsRasterOccluders() && this.cameraStill && !this.lastSearchExact) {
             this.markGraphDirty();
         }
     }
@@ -492,21 +503,100 @@ public abstract class RenderSectionManager {
     private void createTerrainRenderList(Viewport viewport, Matrix4fc projectionMatrix, int frame, boolean spectator) {
         final var searchDistance = this.getSearchDistance(projectionMatrix);
         final var useOcclusionCulling = this.shouldUseOcclusionCulling(viewport, spectator);
-        final boolean rasterAllowed = !this.stillRaster || this.cameraStill;
-        this.lastSearchRaster = rasterAllowed;
 
         // Kora: off the render thread, the search sees what one frame's move can bring into view, and a frame that
-        // moved or turned further than that since the last search (or entered another section) searches here.
+        // moved or turned further than that since the last search (or entered another section) searches here. A search
+        // with the raster while the camera holds still is for this camera alone (exact): it culls as much as it can, and
+        // the first frame that moves or turns searches here again.
+        final boolean exact = ASYNC_SEARCH && this.cameraStill && this.buildsRasterOccluders();
         Viewport searchViewport = viewport;
         boolean inline = true;
 
         if (ASYNC_SEARCH) {
             inline = !this.searchFrustum.isWithinMargin(viewport);
-            searchViewport = this.searchFrustum.widen(viewport);
+            searchViewport = this.searchFrustum.widen(viewport, exact);
         }
 
+        // With the raster in motion, not in a search on the render thread, where it would cost the frame what it saves.
+        final boolean rasterAllowed = !this.stillRaster || this.cameraStill || (RASTER_IN_MOTION && ASYNC_SEARCH && !inline);
+        float rasterErosion = 0f;
+        int rasterDrawLimit = -1;
+
+        // A search for this view alone needs no erosion: the view changing at all searches again (setCameraStill).
+        if (ASYNC_SEARCH && rasterAllowed && !exact) {
+            rasterErosion = rasterErosion(this.searchFrustum.moveMargin());
+            rasterDrawLimit = this.nextRasterDrawLimit(frame, searchDistance);
+        }
+
+        this.lastSearchExact = rasterAllowed && (exact || !ASYNC_SEARCH);
+        this.lastSearchDrawLimited = rasterDrawLimit >= 0 && !inline;
+
         this.renderListManager.startGraphUpdate(searchViewport, frame, this.regions.getRegionIdsLength(),
-                searchDistance, useOcclusionCulling, rasterAllowed, ASYNC_SEARCH, inline, this.getTargetQueueSize());
+                searchDistance, useOcclusionCulling, rasterAllowed, ASYNC_SEARCH, rasterErosion, rasterDrawLimit, inline,
+                this.getTargetQueueSize());
+    }
+
+    // Kora: the raster in every search off the render thread, the camera moving or not (the 3.3 path, where the GPU doesn't
+    // cull; docs/PHASE2.md 1). The occluders are shrunk by how far the camera may move before a later frame draws the
+    // search (rasterErosion), so whatever they hide from the search's camera stays hidden from that frame's. Measured
+    // against the raster while still alone at 1920 x 1080 (three rounds, docs/PHASE2.md 5): fly-32 885 against 831 FPS,
+    // fly-12 2960 against 2926, the lows even or better. -Dkora.engine.rasterInMotion=false runs the raster only while
+    // the camera holds still.
+    private static final boolean RASTER_IN_MOTION = !"false".equals(System.getProperty("kora.engine.rasterInMotion"));
+
+    /**
+     * Kora: how far in blocks the camera that draws a search may be from the search's, for the raster, given how far a
+     * frame's camera may have moved and still draw it (SearchFrustum). The eye moves a little further than the camera:
+     * view bobbing sways it by up to a fifth of a block per block walked, so half the margin again, and a sixty-fourth of
+     * a block on top.
+     */
+    private static float rasterErosion(double moveMargin) {
+        return (float) (1.5 * moveMargin + 1.0 / 64.0);
+    }
+
+    // Kora: how far (squared distance in sections) a moving search's raster draws occluders, testing every section
+    // (OcclusionCuller#findVisible). What it hides in flight lies far off, behind distant terrain (fly-32: drawing out to
+    // 14 sections hides nothing, out to 28 a sixth of the triangles), so it draws as far as the search can go without the
+    // render thread waiting for it: further while the last search ended at least a quarter of a frame before the render
+    // thread came to join it, back a fifth when under a sixteenth.
+    private int rasterDrawLimit = 4 * RasterBudget.FLOOR;
+    private boolean lastSearchDrawLimited;
+    private int lastDrawLimitFrame = Integer.MIN_VALUE;
+    private long lastDrawLimitNanos;
+    private long frameNanos;
+
+    // Kora: -Dkora.engine.rasterDrawLimit=<squared distance in sections> holds the draw limit fixed, to measure what each
+    // distance culls and costs.
+    private static final int PINNED_DRAW_LIMIT = Integer.getInteger("kora.engine.rasterDrawLimit", -1);
+
+    private int nextRasterDrawLimit(int frame, float searchDistance) {
+        if (PINNED_DRAW_LIMIT >= 0) {
+            return PINNED_DRAW_LIMIT;
+        }
+
+        long now = System.nanoTime();
+
+        if (frame == this.lastDrawLimitFrame + 1) {
+            long interval = now - this.lastDrawLimitNanos;
+            this.frameNanos = this.frameNanos == 0 ? interval : this.frameNanos + ((interval - this.frameNanos) >> 3);
+        }
+
+        this.lastDrawLimitFrame = frame;
+        this.lastDrawLimitNanos = now;
+
+        long slack = this.renderListManager.lastSearchSlackNanos();
+
+        if (this.lastSearchDrawLimited && this.frameNanos > 0 && slack != Long.MIN_VALUE) {
+            int ceiling = OcclusionCuller.reachableSquaredChunkDistance(searchDistance);
+
+            if (slack < this.frameNanos / 16) {
+                this.rasterDrawLimit = Math.max(RasterBudget.FLOOR, (this.rasterDrawLimit * 4) / 5);
+            } else if (slack > this.frameNanos / 4) {
+                this.rasterDrawLimit = Math.min(ceiling, this.rasterDrawLimit + Math.max(1, this.rasterDrawLimit >> 4));
+            }
+        }
+
+        return this.rasterDrawLimit;
     }
 
     private int getTargetQueueSize() {

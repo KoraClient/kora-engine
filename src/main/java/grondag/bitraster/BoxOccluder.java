@@ -1151,18 +1151,11 @@ public abstract class BoxOccluder {
 	}
 
 	/**
-	 * Does not rely on winding order but instead the distance from
-	 * plane with known facing to camera position.
+	 * KORA: {@link #isBoxVisibleFromPerspective} without fuzz, for a search drawn from a camera that may have moved
+	 * ({@link #setErosion}): a box any part of which falls off the buffer, or past the near plane, is visible. The buffer
+	 * can't vouch for that part, and from the other camera it may be on screen and in the open.
 	 */
-	public abstract void occludeBox(int packedBox);
-
-	/**
-	 * Does not rely on winding order but instead the distance from
-	 * plane with known facing to camera position.
-	 *
-	 * <p>Will not be suitable for orthographic projection.
-	 */
-	protected void occludeFromPerspective(int packedBox) {
+	protected final boolean isBoxVisibleOrClipped(int packedBox) {
 		final int x0 = PackedBox.x0(packedBox);
 		final int y0 = PackedBox.y0(packedBox);
 		final int z0 = PackedBox.z0(packedBox);
@@ -1176,9 +1169,83 @@ public abstract class BoxOccluder {
 
 		int outcome = 0;
 
+		if (offsetY < -(y1 << CAMERA_PRECISION_BITS)) {
+			outcome |= UP;
+		} else if (offsetY > -(y0 << CAMERA_PRECISION_BITS)) {
+			outcome |= DOWN;
+		}
+
+		if (offsetX < -(x1 << CAMERA_PRECISION_BITS)) {
+			outcome |= EAST;
+		} else if (offsetX > -(x0 << CAMERA_PRECISION_BITS)) {
+			outcome |= WEST;
+		}
+
+		if (offsetZ < -(z1 << CAMERA_PRECISION_BITS)) {
+			outcome |= SOUTH;
+		} else if (offsetZ > -(z0 << CAMERA_PRECISION_BITS)) {
+			outcome |= NORTH;
+		}
+
+		final int[] silhouette = SILHOUETTES[outcome];
+
+		// no silhouette: the camera is inside the box
+		if (silhouette == null || !raster.setupBoxVertices(silhouette, x0, y0, z0, x1, y1, z1)
+				|| !raster.areVerticesOnBuffer(silhouette, silhouette.length)) {
+			return true;
+		}
+
+		return raster.isAnyVertexPixelClear(silhouette, silhouette.length)
+				|| raster.isPolygonPartiallyClear(silhouette, silhouette.length);
+	}
+
+	/**
+	 * KORA: how far, in blocks, a camera that draws this search's result may be from the camera the search ran for
+	 * (zero when it's the same camera). {@link #occlude} then shrinks each occluder box by it on the faces its section's
+	 * build found exposed, and grows it into the opaque blocks past its other faces as far as its section goes, so
+	 * that what the buffer holds, grown by the distance, lies within opaque blocks. A ray from the search's camera that
+	 * meets what the buffer holds passes, from a camera within the distance, within the distance of where it met it,
+	 * so through an opaque block: what the buffer hides from the one camera is hidden from the other. A backed face on
+	 * its section's side isn't grown, since the box would then cover the neighbouring section, which may be tested after
+	 * it and lies behind it only on the rays through this one.
+	 */
+	private float erosion;
+
+	public final void setErosion(float erosion) {
+		this.erosion = erosion;
+	}
+
+	public final float erosion() {
+		return erosion;
+	}
+
+	/**
+	 * Does not rely on winding order but instead the distance from
+	 * plane with known facing to camera position.
+	 */
+	public abstract void occludeBox(float x0, float y0, float z0, float x1, float y1, float z1);
+
+	/** KORA: a region-relative position in camera fixed precision; whole blocks convert exactly. */
+	private static int fixed(float v) {
+		return (int) (v * CAMERA_PRECISION_UNITY);
+	}
+
+	/**
+	 * Does not rely on winding order but instead the distance from
+	 * plane with known facing to camera position.
+	 *
+	 * <p>Will not be suitable for orthographic projection.
+	 */
+	protected void occludeFromPerspective(float x0, float y0, float z0, float x1, float y1, float z1) {
+		final int offsetX = this.offsetX;
+		final int offsetY = this.offsetY;
+		final int offsetZ = this.offsetZ;
+
+		int outcome = 0;
+
 		boolean hasNear = true;
 
-		final int top = (y1 << CAMERA_PRECISION_BITS) + offsetY;
+		final int top = fixed(y1) + offsetY;
 
 		// NB: entirely possible for neither top or bottom to be visible.
 		// This happens when camera is between them.
@@ -1188,7 +1255,7 @@ public abstract class BoxOccluder {
 			outcome |= UP;
 			hasNear &= top > -NEAR_RANGE;
 		} else {
-			final int bottom = (y0 << CAMERA_PRECISION_BITS) + offsetY;
+			final int bottom = fixed(y0) + offsetY;
 
 			if (bottom > 0) {
 				// camera below bottom face
@@ -1197,13 +1264,13 @@ public abstract class BoxOccluder {
 			}
 		}
 
-		final int east = (x1 << CAMERA_PRECISION_BITS) + offsetX;
+		final int east = fixed(x1) + offsetX;
 
 		if (east < 0) {
 			outcome |= EAST;
 			hasNear &= east > -NEAR_RANGE;
 		} else {
-			final int west = (x0 << CAMERA_PRECISION_BITS) + offsetX;
+			final int west = fixed(x0) + offsetX;
 
 			if (west > 0) {
 				outcome |= WEST;
@@ -1211,13 +1278,13 @@ public abstract class BoxOccluder {
 			}
 		}
 
-		final int south = (z1 << CAMERA_PRECISION_BITS) + offsetZ;
+		final int south = fixed(z1) + offsetZ;
 
 		if (south < 0) {
 			outcome |= SOUTH;
 			hasNear &= south > -NEAR_RANGE;
 		} else {
-			final int north = (z0 << CAMERA_PRECISION_BITS) + offsetZ;
+			final int north = fixed(z0) + offsetZ;
 
 			if (north > 0) {
 				outcome |= NORTH;
@@ -1243,35 +1310,72 @@ public abstract class BoxOccluder {
 		}
 	}
 
+	/** Draws a section's occluder boxes: {@code visData} holds its bounds, then boxes packed by {@link PackedBox#packOccluder}. */
 	public final void occlude(int[] visData) {
 		final int occlusionRange = this.occlusionRange;
 		final int limit = visData.length;
 
 		if (limit > 1) {
 			boolean updateDist = false;
+			final float erosion = this.erosion;
 
 			for (int i = 1; i < limit; i++) {
 				final int box = visData[i];
 
-				if (occlusionRange > PackedBox.range(box)) {
+				if (occlusionRange > PackedBox.occluderRange(box)) {
 					break;
 				}
 
 				updateDist = true;
 				if (AbstractRasterizer.STATS) {
-					switch (PackedBox.range(box)) {
+					switch (PackedBox.occluderRange(box)) {
 						case PackedBox.RANGE_NEAR -> AbstractRasterizer.STAT_D_RANGE0++;
 						case PackedBox.RANGE_MID -> AbstractRasterizer.STAT_D_RANGE1++;
 						case PackedBox.RANGE_FAR -> AbstractRasterizer.STAT_D_RANGE2++;
 						default -> AbstractRasterizer.STAT_D_RANGE3++;
 					}
 				}
-				occludeBox(box);
+
+				if (erosion == 0f) {
+					occludeBox(PackedBox.occluderX0(box), PackedBox.occluderY0(box), PackedBox.occluderZ0(box),
+							PackedBox.occluderX1(box), PackedBox.occluderY1(box), PackedBox.occluderZ1(box));
+				} else {
+					occludeEroded(box, erosion);
+				}
 			}
 
 			if (updateDist && maxSquaredChunkDistance < regionSquaredChunkDist) {
 				maxSquaredChunkDistance = regionSquaredChunkDist;
 			}
+		}
+	}
+
+	/** KORA: draws an occluder box with its faces moved for a camera that may move by {@code erosion} ({@link #erosion}). */
+	private void occludeEroded(int box, float erosion) {
+		final int backed = PackedBox.occluderBacked(box);
+		final int ix0 = PackedBox.occluderX0(box);
+		final int iy0 = PackedBox.occluderY0(box);
+		final int iz0 = PackedBox.occluderZ0(box);
+		final int ix1 = PackedBox.occluderX1(box);
+		final int iy1 = PackedBox.occluderY1(box);
+		final int iz1 = PackedBox.occluderZ1(box);
+
+		// An exposed face moves in by the erosion. A backed face moves out to a block past itself less the erosion, so
+		// grown by the erosion it reaches through the opaque layer the build found there and no further; on its section's
+		// side it stays put, which the layer covers while the erosion is at most a block (past that it moves in, as inside).
+		final float grow = 1f - erosion;
+		final float side = Math.min(0f, grow);
+
+		final float x0 = ix0 - ((backed & WEST) == 0 ? -erosion : ix0 > 0 ? grow : side);
+		final float x1 = ix1 + ((backed & EAST) == 0 ? -erosion : ix1 < 16 ? grow : side);
+		final float y0 = iy0 - ((backed & DOWN) == 0 ? -erosion : iy0 > 0 ? grow : side);
+		final float y1 = iy1 + ((backed & UP) == 0 ? -erosion : iy1 < 16 ? grow : side);
+		final float z0 = iz0 - ((backed & NORTH) == 0 ? -erosion : iz0 > 0 ? grow : side);
+		final float z1 = iz1 + ((backed & SOUTH) == 0 ? -erosion : iz1 < 16 ? grow : side);
+
+		// a box thinner than twice the erosion between exposed faces covers nothing
+		if (x0 < x1 && y0 < y1 && z0 < z1) {
+			occludeBox(x0, y0, z0, x1, y1, z1);
 		}
 	}
 
@@ -1282,7 +1386,7 @@ public abstract class BoxOccluder {
 
 	@FunctionalInterface
 	protected interface BoxDraw {
-		void apply(int x0, int y0, int z0, int x1, int y1, int z1);
+		void apply(float x0, float y0, float z0, float x1, float y1, float z1);
 	}
 
 	public final int maxSquaredChunkDistance() {

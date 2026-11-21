@@ -86,4 +86,58 @@ public abstract class PackedBox {
 		return "(" + x0(packed) + ", " + y0(packed) + ", " + z0(packed) + "), ("
 				+ x1(packed) + ", " + y1(packed) + ", " + z1(packed) + ")";
 	}
+
+	// KORA: an occluder box, as a section's occluder data holds it after its bounds. A box inside a section starts at 0
+	// to 15 and ends at 1 to 16 on each axis, so four bits hold each coordinate (the end less one), which leaves room
+	// beside the range for six bits of backed faces: the faces whose outside the builder found opaque, in the face
+	// flags of Constants (UP, DOWN, EAST, WEST, NORTH, SOUTH). BoxOccluder shrinks the other faces when the raster runs
+	// for a camera that may move (BoxOccluder#occlude).
+	private static final int SHIFT_OCCLUDER_X0 = 0;
+	private static final int SHIFT_OCCLUDER_Y0 = 4;
+	private static final int SHIFT_OCCLUDER_Z0 = 8;
+	private static final int SHIFT_OCCLUDER_X1 = 12;
+	private static final int SHIFT_OCCLUDER_Y1 = 16;
+	private static final int SHIFT_OCCLUDER_Z1 = 20;
+	private static final int SHIFT_OCCLUDER_RANGE = 24;
+	private static final int SHIFT_OCCLUDER_BACKED = 26;
+
+	/** Packs an occluder box; each start is 0 to 15, each end 1 to 16, and {@code backed} holds face flags only. */
+	public static int packOccluder(int x0, int y0, int z0, int x1, int y1, int z1, int range, int backed) {
+		return (x0 << SHIFT_OCCLUDER_X0) | (y0 << SHIFT_OCCLUDER_Y0) | (z0 << SHIFT_OCCLUDER_Z0)
+				| ((x1 - 1) << SHIFT_OCCLUDER_X1) | ((y1 - 1) << SHIFT_OCCLUDER_Y1) | ((z1 - 1) << SHIFT_OCCLUDER_Z1)
+				| (range << SHIFT_OCCLUDER_RANGE) | (backed << SHIFT_OCCLUDER_BACKED);
+	}
+
+	public static int occluderX0(int packed) {
+		return (packed >>> SHIFT_OCCLUDER_X0) & 15;
+	}
+
+	public static int occluderY0(int packed) {
+		return (packed >>> SHIFT_OCCLUDER_Y0) & 15;
+	}
+
+	public static int occluderZ0(int packed) {
+		return (packed >>> SHIFT_OCCLUDER_Z0) & 15;
+	}
+
+	public static int occluderX1(int packed) {
+		return ((packed >>> SHIFT_OCCLUDER_X1) & 15) + 1;
+	}
+
+	public static int occluderY1(int packed) {
+		return ((packed >>> SHIFT_OCCLUDER_Y1) & 15) + 1;
+	}
+
+	public static int occluderZ1(int packed) {
+		return ((packed >>> SHIFT_OCCLUDER_Z1) & 15) + 1;
+	}
+
+	public static int occluderRange(int packed) {
+		return (packed >>> SHIFT_OCCLUDER_RANGE) & 3;
+	}
+
+	/** The faces whose outside is opaque, as face flags. */
+	public static int occluderBacked(int packed) {
+		return packed >>> SHIFT_OCCLUDER_BACKED;
+	}
 }
