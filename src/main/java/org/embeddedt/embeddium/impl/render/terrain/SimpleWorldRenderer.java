@@ -13,6 +13,7 @@ import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTracker;
 import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTrackerHolder;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
+import org.embeddedt.embeddium.impl.render.viewport.SearchFrustum;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.embeddedt.embeddium.impl.util.*;
 import org.jetbrains.annotations.NotNull;
@@ -87,7 +88,7 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     protected final CameraState lastCameraState = new CameraState();
     protected boolean hasLastCameraState;
 
-    // Kora: the player view's last view-projection matrix, for telling a still view (prepareFrame).
+    // Kora: the player view's view-projection matrix as of its last change, for telling a still view (prepareFrame).
     private final org.joml.Matrix4f lastViewMatrix = new org.joml.Matrix4f();
     private boolean hasLastViewMatrix;
 
@@ -254,13 +255,14 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
         }
 
         // Kora: the raster held to still views searches again once the camera stops (RenderSectionManager). Still means
-        // the view itself is unchanged, not only the camera: view bobbing settles for a moment after the player stops, and
+        // the view itself is unchanged, not only the camera: view bobbing settles after the player stops, and
         // field-of-view effects play, changing the view-projection matrix without moving or turning the camera, and the
-        // raster's search while still is for that one view.
+        // raster's search while still is for that one view. Unchanged within SearchFrustum.VIEW_TOLERANCE of the matrix
+        // as of its last change, so the last of bobbing's settling counts as still, and no slow drift adds up unseen.
         boolean viewChanged = dirty;
         org.joml.Matrix4fc viewMatrix = playerViewport.getVpMatrix();
 
-        if (viewMatrix != null && (!this.hasLastViewMatrix || !this.lastViewMatrix.equals(viewMatrix, 0.0f))) {
+        if (viewMatrix != null && (!this.hasLastViewMatrix || !SearchFrustum.isSameView(this.lastViewMatrix, viewMatrix))) {
             this.lastViewMatrix.set(viewMatrix);
             this.hasLastViewMatrix = true;
             viewChanged = true;

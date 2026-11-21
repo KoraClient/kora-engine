@@ -255,8 +255,10 @@ The commits after the import hold every change; in short:
     raster while still is now exact (`SearchFrustum.widen`'s `exact`: no margins), and the first frame whose view
     differs at all searches on the render thread (`SearchFrustum.isWithinMargin` compares the camera and the
     view-projection matrix). Still means the view itself is unchanged, the matrix too (`SimpleWorldRenderer.prepareFrame`):
-    view bobbing settles for a moment after the player stops, and field-of-view effects play, without the camera
-    moving or turning; a view that changes after a still search searches again at once (`setCameraStill`).
+    view bobbing settles after the player stops, and field-of-view effects play, without the camera moving or turning; a
+    view that changes after a still search searches again at once (`setCameraStill`). Unchanged means within
+    `SearchFrustum.VIEW_TOLERANCE` (a hundred-thousandth an entry) of the matrix as of its last change: compared exactly,
+    bobbing's float kept the view changing for ten seconds after a stop.
 - **The raster with shrunk occluders, in motion** (Phase 2, docs/PHASE2.md 1; Kora's own, on grondag's bitraster; on by
   default where the raster runs while still, `-Dkora.engine.rasterInMotion=false` turns it off): the raster in every
   search off the render thread, the camera moving or not. Such a search is drawn by a later frame, whose camera may have moved by up to the search's margin

@@ -104,7 +104,7 @@ public final class SearchFrustum {
         this.recentMove = Math.max(move, this.recentMove * MOTION_FADE);
 
         if (this.searchExact) {
-            return move == 0.0 && this.searchMatrix.equals(vp, 0.0f);
+            return move == 0.0 && isSameView(this.searchMatrix, vp);
         }
 
         if (PositionUtil.posToSectionCoord(x) != this.searchSectionX || PositionUtil.posToSectionCoord(y) != this.searchSectionY
@@ -218,6 +218,19 @@ public final class SearchFrustum {
     /** Forgets the last search, so the next frame searches on the render thread. */
     public void reset() {
         this.hasSearch = false;
+    }
+
+    /**
+     * Kora: how far apart two view-projection matrices may be, entry by entry, and still show the same view: a
+     * hundred-thousandth, which turns the view by about a hundredth of a pixel at 1920 x 1080, or moves the eye by about
+     * as much of a block. View bobbing settles by 0.6 a tick after the player stops walking and keeps changing the matrix
+     * for ten seconds before its float reaches its floor; within this it is the same view after about a second.
+     */
+    public static final float VIEW_TOLERANCE = 1.0e-5f;
+
+    /** Kora: whether two view-projection matrices show the same view, within {@link #VIEW_TOLERANCE}. */
+    public static boolean isSameView(Matrix4fc a, Matrix4fc b) {
+        return a.equals(b, VIEW_TOLERANCE);
     }
 
     /** One over the length of a projection row's rotation part: the tangent of that side's half-angle. */
