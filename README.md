@@ -309,7 +309,9 @@ The commits after the import hold every change; in short:
     box); one those leave visible is tested again with its own sections' occluders that lie wholly between the cameras
     and it on some axis, drawn clipped to its own tiles and put back after (`BoxOccluder.isBoxVisibleWithOwnOccluders`;
     `AbstractRasterizer`'s tile clip, `saveTilesAndClip`, `restoreTilesAndUnclip`, `vertexTileBounds`), after its outer
-    layers inside opaque blocks are trimmed off. Where the raster culls sections (the 3.3 path) it serves both; elsewhere
+    layers inside opaque blocks are trimmed off. Those occluders are drawn as for an erosion of at least a sixteenth of a
+    block, grown past their backed faces (`OWN_EROSION_FLOOR`): at zero erosion, the 3.3 path's search for a still
+    camera, the raw boxes left a wall's corners and seams open and hid about half of what the modern path did. Where the raster culls sections (the 3.3 path) it serves both; elsewhere
     (the modern path, where the GPU culls sections) the chunk builds make occluders for it too (`buildsOccluders`) and it
     runs for the entities alone in the searches off the render thread, drawing every visible section's occluders untested
     (`OcclusionCuller.findVisible`'s `rasterCullsSections`, `RasterOccluder.occludeSectionAt` at a section's own distance).

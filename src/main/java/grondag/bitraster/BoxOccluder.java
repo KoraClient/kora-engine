@@ -1201,6 +1201,9 @@ public abstract class BoxOccluder {
 
 	private final int[] ownTileBounds = new int[4];
 
+	/** KORA: the least erosion an entity's own occluders are drawn with ({@link #isBoxVisibleWithOwnOccluders}). */
+	private static final float OWN_EROSION_FLOOR = 0.0625f;
+
 	/**
 	 * KORA: the occlusion culling of an entity or block entity (EntityOcclusion): whether any pixel of a box in whole
 	 * blocks, from (originX, originY, originZ) and as large as the packed box says, is clear, first against the buffer as
@@ -1269,7 +1272,12 @@ public abstract class BoxOccluder {
 			final double cx = (double) viewX / CAMERA_PRECISION_UNITY;
 			final double cy = (double) viewY / CAMERA_PRECISION_UNITY;
 			final double cz = (double) viewZ / CAMERA_PRECISION_UNITY;
-			final float erosion = this.erosion;
+			// At least OWN_EROSION_FLOOR, as for a camera that may have moved that far: the boxes are then grown past their
+			// backed faces into the opaque blocks there, as at any erosion, where the raw boxes a wall is built of leave its
+			// corners and seams open (the 3.3 path's search for a still camera, whose erosion is zero, hid about half the
+			// boxes the modern path's did). What that hides is hidden from every camera within the floor of the search's,
+			// its own among them (tools/engine/check-entity-culling.ps1); a full block's growth at zero erosion wasn't.
+			final float erosion = Math.max(this.erosion, OWN_EROSION_FLOOR);
 			boolean drew = false;
 
 			for (int s = 0; s < sectionCount; s++) {
@@ -1296,13 +1304,7 @@ public abstract class BoxOccluder {
 						continue;
 					}
 
-					if (erosion == 0f) {
-						occludeBox(PackedBox.occluderX0(box), PackedBox.occluderY0(box), PackedBox.occluderZ0(box),
-								PackedBox.occluderX1(box), PackedBox.occluderY1(box), PackedBox.occluderZ1(box));
-					} else {
-						occludeEroded(box, erosion);
-					}
-
+					occludeEroded(box, erosion);
 					drew = true;
 				}
 			}
