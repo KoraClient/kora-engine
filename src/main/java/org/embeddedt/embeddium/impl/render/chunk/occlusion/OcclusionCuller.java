@@ -1,6 +1,7 @@
 package org.embeddedt.embeddium.impl.render.chunk.occlusion;
 
 import grondag.bitraster.AbstractRasterizer;
+import grondag.bitraster.PackedBox;
 import org.embeddedt.embeddium.impl.common.util.MathUtil;
 import org.embeddedt.embeddium.impl.render.chunk.LocalSectionIndex;
 import org.embeddedt.embeddium.impl.render.chunk.PackedSectionMetadata;
@@ -185,6 +186,11 @@ public class OcclusionCuller {
      *                        squared distance in sections out to which it draws occluders, testing every section: drawing
      *                        is most of its cost, and what it hides is mostly far (RenderSectionManager sets the limit by
      *                        the time the searches take)
+     * @param rasterCullsSections Kora: whether the raster culls sections, or only serves the occlusion culling of
+     *                            entities (the modern path, where the GPU culls sections): it then draws every visible
+     *                            section's occluders, untested, and visibility and traversal are as without it
+     * @param candidates Kora: the entities' and block entities' boxes for the occlusion culling (EntityOcclusion), tested
+     *                   when the raster runs, or null
      */
     public void findVisible(Visitor visitor,
                             Viewport viewport,
@@ -198,8 +204,12 @@ public class OcclusionCuller {
                             boolean forLaterFrames,
                             float rasterErosion,
                             int rasterDrawLimit,
+                            boolean rasterCullsSections,
+                            @Nullable EntityOcclusion.Candidates candidates,
                             int frame)
     {
+        this.rasterCullsSections = rasterCullsSections;
+        this.candidates = null;
         this.angleSlack = forLaterFrames ? LATER_FRAME_ANGLE_SLACK : 0;
         // Pre-size so enqueue is a bare store: at most one entry per installed cell.
         int installed = this.lattice.installedCount;
@@ -251,9 +261,22 @@ public class OcclusionCuller {
 
             this.rasterOccluder.prepareScene(frame, viewport, testDistance, rasterErosion);
             this.occludeCameraSection(viewport);
+
+            // Kora: only from the camera's own section: from several roots the order isn't front to back.
+            if (candidates != null && this.cameraSectionIndex >= 0 && !this.isMultiRootSearch) {
+                this.prepareCandidates(candidates, viewport.getChunkCoord());
+            }
         }
 
         this.process(visitor, viewport, searchDistance, useOcclusionCulling, allowFrustumClamping, frame);
+
+        if (this.candidates != null) {
+            // Those farther than any section the search reached: everything drawn lies nearer, so in front of them.
+            var camera = viewport.getChunkCoord();
+            this.testCandidatesThrough(Integer.MAX_VALUE, camera.x(), camera.y(), camera.z());
+            this.candidates.tested = true;
+            this.candidates = null;
+        }
 
         if (this.rasterActive && rasterDrawLimit < 0) {
             this.rasterBudget.endFrame(this.visibleCount);
@@ -325,6 +348,15 @@ public class OcclusionCuller {
             int chunkY = baseY + ((xyz >>> XYZ_SHIFT) & XYZ_LOCAL_MASK);
             int chunkZ = baseZ + (xyz & XYZ_LOCAL_MASK);
 
+            // Kora: the entities' boxes at this distance, tested before any section at it draws its occluders.
+            if (this.candidates != null) {
+                int level = Math.abs(chunkX - camX) + Math.abs(chunkY - camY) + Math.abs(chunkZ - camZ);
+
+                if (level >= this.nextCandidateLevel) {
+                    this.testCandidatesThrough(level, camX, camY, camZ);
+                }
+            }
+
             int regionId = regionOfCell[idx];
             long sm = sectionMeta[idx];
             int compactMeta = PackedSectionMetadata.toCompactMeta(sm);
@@ -366,11 +398,16 @@ public class OcclusionCuller {
             boolean traverse = visible;
 
             if (this.rasterActive && visible) {
-                RasterOccluder.SectionVisibility result = this.rasterTest(occluderBounds, occluderData,
-                        idx, chunkX, chunkY, chunkZ, camX, camY, camZ,
-                        compactMeta, PackedSectionMetadata.hasOccluderData(sm));
-                visible = result == RasterOccluder.SectionVisibility.VISIBLE;
-                traverse = result != RasterOccluder.SectionVisibility.HIDDEN;
+                if (this.rasterCullsSections) {
+                    RasterOccluder.SectionVisibility result = this.rasterTest(occluderBounds, occluderData,
+                            idx, chunkX, chunkY, chunkZ, camX, camY, camZ,
+                            compactMeta, PackedSectionMetadata.hasOccluderData(sm));
+                    visible = result == RasterOccluder.SectionVisibility.VISIBLE;
+                    traverse = result != RasterOccluder.SectionVisibility.HIDDEN;
+                } else if (idx != this.cameraSectionIndex) {
+                    this.occludeUntested(occluderData, idx, chunkX, chunkY, chunkZ, camX, camY, camZ,
+                            compactMeta, PackedSectionMetadata.hasOccluderData(sm));
+                }
             }
 
             int sectionIndex = LocalSectionIndex.pack(chunkX, chunkY, chunkZ);
@@ -515,6 +552,176 @@ public class OcclusionCuller {
         }
 
         return result;
+    }
+
+    // KORA: the occlusion culling of entities and block entities (EntityOcclusion). Whether this search's raster culls
+    // sections (else it serves the entities alone), the candidates it tests, and their order by distance: candidateOrder
+    // holds their indices sorted by level (the Manhattan distance in sections from the camera's section to the box),
+    // levelStart where each level's run begins.
+    private boolean rasterCullsSections = true;
+    private EntityOcclusion.@Nullable Candidates candidates;
+    private int[] candidateOrder = new int[256];
+    private int[] levelStart = new int[64];
+    private int[] levelCursor = new int[64];
+    private int maxCandidateLevel;
+    private int nextCandidateLevel;
+
+    /**
+     * Sorts the candidates by level. Level 0 (a box touching the camera's section, whose occluders are already drawn and
+     * may lie behind it) is never tested: those stay visible.
+     */
+    private void prepareCandidates(EntityOcclusion.Candidates c, Vector3ic camera) {
+        int camX = camera.x(), camY = camera.y(), camZ = camera.z();
+        int n = c.count;
+        int maxLevel = 0;
+
+        for (int i = 0; i < n; i++) {
+            int level = axisGap(c.x0[i] >> 4, (c.x1[i] - 1) >> 4, camX)
+                    + axisGap(c.y0[i] >> 4, (c.y1[i] - 1) >> 4, camY)
+                    + axisGap(c.z0[i] >> 4, (c.z1[i] - 1) >> 4, camZ);
+            c.level[i] = level;
+            c.hidden[i] = false;
+            maxLevel = Math.max(maxLevel, level);
+        }
+
+        if (this.levelStart.length < maxLevel + 2) {
+            this.levelStart = new int[Math.max(maxLevel + 2, this.levelStart.length * 2)];
+            this.levelCursor = new int[this.levelStart.length];
+        }
+
+        if (this.candidateOrder.length < n) {
+            this.candidateOrder = new int[Math.max(n, this.candidateOrder.length * 2)];
+        }
+
+        int[] start = this.levelStart;
+        java.util.Arrays.fill(start, 0, maxLevel + 2, 0);
+
+        for (int i = 0; i < n; i++) {
+            start[c.level[i] + 1]++;
+        }
+
+        for (int l = 1; l <= maxLevel + 1; l++) {
+            start[l] += start[l - 1];
+        }
+
+        int[] cursor = this.levelCursor;
+        System.arraycopy(start, 0, cursor, 0, maxLevel + 1);
+
+        for (int i = 0; i < n; i++) {
+            this.candidateOrder[cursor[c.level[i]]++] = i;
+        }
+
+        this.candidates = c;
+        this.maxCandidateLevel = maxLevel;
+        this.nextCandidateLevel = 1;
+    }
+
+    /** The gap in sections between a span of sections and a coordinate on one axis: 0 when the span holds it. */
+    private static int axisGap(int min, int max, int at) {
+        return at < min ? min - at : (at > max ? at - max : 0);
+    }
+
+    /** Tests every untested candidate up to the given level, against the occluders drawn so far (all at lower levels). */
+    private void testCandidatesThrough(int level, int camX, int camY, int camZ) {
+        var c = this.candidates;
+        int last = Math.min(level, this.maxCandidateLevel);
+        int[] start = this.levelStart;
+        int[] order = this.candidateOrder;
+
+        for (int l = this.nextCandidateLevel; l <= last; l++) {
+            for (int k = start[l], end = start[l + 1]; k < end; k++) {
+                int i = order[k];
+                c.hidden[i] = this.isCandidateHidden(c, i, camX, camY, camZ);
+            }
+        }
+
+        this.nextCandidateLevel = level >= this.maxCandidateLevel ? this.maxCandidateLevel + 1 : level + 1;
+    }
+
+    // Scratch for a candidate's own sections' occluders (RasterOccluder#isBoxVisibleWithOwnOccluders): at most four
+    // sections an axis for a box of up to 31 blocks grown by two.
+    private final int[] ownOrigins = new int[3 * 64];
+    private final int[][] ownData = new int[64][];
+
+    private final int[] trimmedBox = new int[6];
+
+    private boolean isCandidateHidden(EntityOcclusion.Candidates c, int i, int camX, int camY, int camZ) {
+        int x0 = c.x0[i], y0 = c.y0[i], z0 = c.z0[i];
+        int x1 = c.x1[i], y1 = c.y1[i], z1 = c.z1[i];
+
+        // the sections the box, grown by two blocks, reaches, with occluders: walls just past it in the next section count
+        final long[] sectionMeta = this.lattice.sectionMeta;
+        final int[][] occluderData = this.lattice.occluderData;
+        int count = 0;
+
+        for (int sy = (y0 - 2) >> 4; sy <= (y1 + 1) >> 4; sy++) {
+            for (int sz = (z0 - 2) >> 4; sz <= (z1 + 1) >> 4; sz++) {
+                for (int sx = (x0 - 2) >> 4; sx <= (x1 + 1) >> 4; sx++) {
+                    int idx = this.lattice.installedSlot(sx, sy, sz);
+
+                    if (idx < 0 || !PackedSectionMetadata.hasOccluderData(sectionMeta[idx]) || occluderData[idx] == null
+                            || occluderData[idx].length <= 1 || count == this.ownData.length) {
+                        continue;
+                    }
+
+                    this.ownOrigins[count * 3] = sx << 4;
+                    this.ownOrigins[count * 3 + 1] = sy << 4;
+                    this.ownOrigins[count * 3 + 2] = sz << 4;
+                    this.ownData[count] = occluderData[idx];
+                    count++;
+                }
+            }
+        }
+
+        // less what lies inside opaque blocks (the floor under it, a wall it reaches into), which no pixel shows
+        final int[] box = this.trimmedBox;
+        box[0] = x0;
+        box[1] = y0;
+        box[2] = z0;
+        box[3] = x1;
+        box[4] = y1;
+        box[5] = z1;
+        boolean hidden;
+
+        if (!EntityOcclusion.trimInsideOpaque(box, count, this.ownOrigins, this.ownData)) {
+            hidden = true;
+        } else {
+            int dx = axisGap(box[0] >> 4, (box[3] - 1) >> 4, camX);
+            int dy = axisGap(box[1] >> 4, (box[4] - 1) >> 4, camY);
+            int dz = axisGap(box[2] >> 4, (box[5] - 1) >> 4, camZ);
+            int squaredChunkDist = (dx * dx) + (dy * dy) + (dz * dz);
+            int packed = PackedBox.pack(0, 0, 0, box[3] - box[0], box[4] - box[1], box[5] - box[2],
+                    PackedBox.rangeFromSquareChunkDist(squaredChunkDist));
+            hidden = !this.rasterOccluder.isBoxVisibleWithOwnOccluders(box[0], box[1], box[2], packed, squaredChunkDist,
+                    count, this.ownOrigins, this.ownData);
+        }
+
+        java.util.Arrays.fill(this.ownData, 0, count, null);
+        return hidden;
+    }
+
+    /**
+     * The raster serving the entities alone: a visible section's occluders drawn, untested (sections are the GPU's to
+     * cull), within the draw limit.
+     */
+    private void occludeUntested(int[][] occluderData, int idx, int chunkX, int chunkY, int chunkZ, int camX, int camY, int camZ,
+                                 int meta, boolean hasOccluderData) {
+        if (!hasOccluderData
+                || (PackedSectionMetadata.getCompactVisualsFlags(meta) & (1 << RenderVisualsService.HAS_BLOCK_GEOMETRY)) == 0) {
+            return;
+        }
+
+        int dx = chunkX - camX;
+        int dy = chunkY - camY;
+        int dz = chunkZ - camZ;
+        int squaredChunkDist = (dx * dx) + (dy * dy) + (dz * dz);
+        int drawLimit = this.rasterDrawLimit;
+
+        if (drawLimit >= 0 && squaredChunkDist > drawLimit) {
+            return;
+        }
+
+        this.rasterOccluder.occludeSectionAt(chunkX << 4, chunkY << 4, chunkZ << 4, occluderData[idx], squaredChunkDist);
     }
 
     /** Current raster buffer size as {@code width x height} in pixels, or null when the raster is off. */

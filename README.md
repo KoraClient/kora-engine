@@ -290,5 +290,37 @@ The commits after the import hold every change; in short:
   there's no shadow pass). Changed: `RenderListManager.startGraphUpdate` takes whether to search inline and whether the
   result may be drawn from a camera up to a block away, which `OcclusionCuller`'s angle refinement then allows for (a
   straight-through connection is dropped only when its axis falls short by more than two blocks).
+- **Entities in hidden sections, nothing a pixel shows left out** (the Entities prompt's Phase 1, docs/entities/PHASE1.md;
+  CLAUDE.md decision 23): the box `CeleritasWorldRenderer.isEntityVisible` tests holds what an entity draws past its
+  culling box, its shadow (the renderer's radius times the entity's scale, and down to a block below the feet while it's
+  in the air: `EntityRendererMixin` shadows `shadowRadius`) and its fire when burning; display entities are never skipped
+  (a text or item display may be scaled past the box its maker set).
+- **Occlusion culling of entities and block entities** (the Entities prompt's Phase 1; decision 30; Kora's own, on the
+  section search's raster): an entity or vanilla block entity is skipped only when every pixel of its box lies behind
+  opaque blocks drawn in front of it; players and mannequins only with Kora's `entities.culling.players`; off with
+  `entities.culling=false` or Entity Culling installed (Kora sets it at startup, `EntityOcclusion.configure`).
+  - New: `render/chunk/occlusion/EntityOcclusion` (the candidates the render thread records while it extracts a frame,
+    handed to the next terrain search and stamped on their owners when the search is joined; the trim of a box's outer
+    layers inside opaque blocks), `OcclusionStamped` and the mixins `EntityOcclusionStampMixin` and
+    `BlockEntityOcclusionStampMixin` (each owner's stamp, and for entities the box the hiding search tested, which the
+    entity must still lie in).
+  - How: `OcclusionCuller` tests each candidate just before the search reaches the first section at the box's own
+    Manhattan distance from the camera's section (every occluder drawn by then lies nearer on every ray through the
+    box); one those leave visible is tested again with its own sections' occluders that lie wholly between the cameras
+    and it on some axis, drawn clipped to its own tiles and put back after (`BoxOccluder.isBoxVisibleWithOwnOccluders`;
+    `AbstractRasterizer`'s tile clip, `saveTilesAndClip`, `restoreTilesAndUnclip`, `vertexTileBounds`), after its outer
+    layers inside opaque blocks are trimmed off. Where the raster culls sections (the 3.3 path) it serves both; elsewhere
+    (the modern path, where the GPU culls sections) the chunk builds make occluders for it too (`buildsOccluders`) and it
+    runs for the entities alone in the searches off the render thread, drawing every visible section's occluders untested
+    (`OcclusionCuller.findVisible`'s `rasterCullsSections`, `RasterOccluder.occludeSectionAt` at a section's own distance).
+    A camera that comes to rest forgets its motion and searches once (`SearchFrustum.forgetMotion`,
+    `RenderSectionManager.setCameraStill`): a teleport's move otherwise kept the margins, and the erosion that follows
+    them, past half a block, which takes walls a block thick out of the raster. `tools/engine/CheckEntityCulling.java`
+    checks it on random worlds with closed rooms, by rays from moved cameras.
+  - Changed: `CeleritasWorldRenderer.isEntityVisible` (the verdict, and the box recorded) and `renderBlockEntityList`;
+    `RenderListManager.startGraphUpdate` (takes the candidates and whether the raster culls sections; publishes the
+    verdicts at the join); `SectionLattice.findVisible` and `installedSlot`; `OcclusionCuller.findVisible` and its
+    search loop; `RenderSectionManager.createTerrainRenderList`; `ModernRenderSectionManager.createRebuildTask`;
+    `SimpleWorldRenderer.setupTerrain` (`EntityOcclusion.endTerrainSetup`).
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

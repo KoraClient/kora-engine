@@ -1199,6 +1199,125 @@ public abstract class BoxOccluder {
 				|| raster.isPolygonPartiallyClear(silhouette, silhouette.length);
 	}
 
+	private final int[] ownTileBounds = new int[4];
+
+	/**
+	 * KORA: the occlusion culling of an entity or block entity (EntityOcclusion): whether any pixel of a box in whole
+	 * blocks, from (originX, originY, originZ) and as large as the packed box says, is clear, first against the buffer as
+	 * it is (occluders the search has drawn, all in sections nearer the camera, so in front of the box), then, if that
+	 * leaves it visible, with occluders from the box's own sections drawn for this test alone: those that lie wholly
+	 * between the camera and the box on some axis, from the search's camera and from any camera within the erosion of it.
+	 * Such an occluder is in front of the box on every ray from those cameras, though the search draws its section only
+	 * after testing the box (a section's occluders may lie behind what's in it): walls in an entity's own section hide it.
+	 * They're drawn clipped to the box's own tiles, which are put back after. A box any part of which falls off the
+	 * buffer or past the near plane is visible.
+	 *
+	 * @param squaredChunkDist the squared distance in sections from the camera's section to the box's nearest
+	 * @param sectionCount how many sections' occluders {@code sectionOrigins} (x, y, z in blocks, three each) and
+	 *                     {@code sectionData} (each a section's bounds, then its occluder boxes) hold
+	 */
+	public final boolean isBoxVisibleWithOwnOccluders(int originX, int originY, int originZ, int packedBox, int squaredChunkDist,
+			int sectionCount, int[] sectionOrigins, int[][] sectionData) {
+		prepareRegion(originX, originY, originZ, PackedBox.rangeFromSquareChunkDist(squaredChunkDist), squaredChunkDist);
+
+		if (!isBoxVisibleOrClipped(packedBox)) {
+			return false;
+		}
+
+		if (sectionCount == 0) {
+			return true;
+		}
+
+		// the box's silhouette, on the buffer whole, or no test of it can hide it
+		final int x0 = PackedBox.x0(packedBox), y0 = PackedBox.y0(packedBox), z0 = PackedBox.z0(packedBox);
+		final int x1 = PackedBox.x1(packedBox), y1 = PackedBox.y1(packedBox), z1 = PackedBox.z1(packedBox);
+		int outcome = 0;
+
+		if (offsetY < -(y1 << CAMERA_PRECISION_BITS)) {
+			outcome |= UP;
+		} else if (offsetY > -(y0 << CAMERA_PRECISION_BITS)) {
+			outcome |= DOWN;
+		}
+
+		if (offsetX < -(x1 << CAMERA_PRECISION_BITS)) {
+			outcome |= EAST;
+		} else if (offsetX > -(x0 << CAMERA_PRECISION_BITS)) {
+			outcome |= WEST;
+		}
+
+		if (offsetZ < -(z1 << CAMERA_PRECISION_BITS)) {
+			outcome |= SOUTH;
+		} else if (offsetZ > -(z0 << CAMERA_PRECISION_BITS)) {
+			outcome |= NORTH;
+		}
+
+		final int[] silhouette = SILHOUETTES[outcome];
+
+		if (silhouette == null || !raster.setupBoxVertices(silhouette, x0, y0, z0, x1, y1, z1)
+				|| !raster.areVerticesOnBuffer(silhouette, silhouette.length)) {
+			return true;
+		}
+
+		final int[] bounds = ownTileBounds;
+		raster.vertexTileBounds(silhouette, silhouette.length, bounds);
+		raster.saveTilesAndClip(bounds[0], bounds[1], bounds[2], bounds[3]);
+
+		try {
+			// the box in world blocks, and the cameras that may draw the search: within the erosion of its own
+			final int bx0 = originX + x0, by0 = originY + y0, bz0 = originZ + z0;
+			final int bx1 = originX + x1, by1 = originY + y1, bz1 = originZ + z1;
+			final double cx = (double) viewX / CAMERA_PRECISION_UNITY;
+			final double cy = (double) viewY / CAMERA_PRECISION_UNITY;
+			final double cz = (double) viewZ / CAMERA_PRECISION_UNITY;
+			final float erosion = this.erosion;
+			boolean drew = false;
+
+			for (int s = 0; s < sectionCount; s++) {
+				final int[] data = sectionData[s];
+				final int sx = sectionOrigins[s * 3], sy = sectionOrigins[s * 3 + 1], sz = sectionOrigins[s * 3 + 2];
+				prepareRegion(sx, sy, sz, PackedBox.RANGE_NEAR, 0);
+
+				for (int i = 1; i < data.length; i++) {
+					final int box = data[i];
+					final int backed = PackedBox.occluderBacked(box);
+					// what the raster may draw for the box: a block past each backed face at most (occludeEroded)
+					final int ox0 = sx + PackedBox.occluderX0(box) - ((backed & WEST) != 0 ? 1 : 0);
+					final int oy0 = sy + PackedBox.occluderY0(box) - ((backed & DOWN) != 0 ? 1 : 0);
+					final int oz0 = sz + PackedBox.occluderZ0(box) - ((backed & NORTH) != 0 ? 1 : 0);
+					final int ox1 = sx + PackedBox.occluderX1(box) + ((backed & EAST) != 0 ? 1 : 0);
+					final int oy1 = sy + PackedBox.occluderY1(box) + ((backed & UP) != 0 ? 1 : 0);
+					final int oz1 = sz + PackedBox.occluderZ1(box) + ((backed & SOUTH) != 0 ? 1 : 0);
+
+					final boolean between = (cx + erosion <= bx0 && ox1 <= bx0) || (cx - erosion >= bx1 && ox0 >= bx1)
+							|| (cy + erosion <= by0 && oy1 <= by0) || (cy - erosion >= by1 && oy0 >= by1)
+							|| (cz + erosion <= bz0 && oz1 <= bz0) || (cz - erosion >= bz1 && oz0 >= bz1);
+
+					if (!between) {
+						continue;
+					}
+
+					if (erosion == 0f) {
+						occludeBox(PackedBox.occluderX0(box), PackedBox.occluderY0(box), PackedBox.occluderZ0(box),
+								PackedBox.occluderX1(box), PackedBox.occluderY1(box), PackedBox.occluderZ1(box));
+					} else {
+						occludeEroded(box, erosion);
+					}
+
+					drew = true;
+				}
+			}
+
+			if (!drew) {
+				return true;
+			}
+
+			prepareRegion(originX, originY, originZ, PackedBox.rangeFromSquareChunkDist(squaredChunkDist), squaredChunkDist);
+			return isBoxVisibleOrClipped(packedBox);
+		} finally {
+			raster.restoreTilesAndUnclip();
+		}
+	}
+
 	/**
 	 * KORA: how far, in blocks, a camera that draws this search's result may be from the camera the search ran for
 	 * (zero when it's the same camera). {@link #occlude} then shrinks each occluder box by it on the faces its section's

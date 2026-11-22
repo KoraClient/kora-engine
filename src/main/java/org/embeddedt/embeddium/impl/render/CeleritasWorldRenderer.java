@@ -5,6 +5,15 @@ import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexMultiConsumer;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.OcclusionStamped;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -196,12 +205,27 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         var blockEntityFilter = blockEntityRenderContext.blockEntityFilter();
         var viewport = this.currentViewport;
         var dispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
+        boolean occlusion = EntityOcclusion.enabled();
+        int stamp = EntityOcclusion.currentStamp();
 
         // Kora: by index (the lists are List.copyOf's, random access), without an iterator per section per frame.
         for (int i = 0, n = list.size(); i < n; i++) {
             var blockEntity = list.get(i);
             if (blockEntityFilter != null && !blockEntityFilter.test(blockEntity)) {
                 continue;
+            }
+
+            // Kora: the occlusion culling (EntityOcclusion), for vanilla's block entity types, whose renderers draw within
+            // a block of their own (beacons, end gateways and structure blocks draw farther and are globally rendered,
+            // never here); a modded type may draw anywhere, so it's always drawn. Not stamped when the entity culling's
+            // mixins are turned off in the engine's config file (the kora-terrain reference): then nothing is culled.
+            if (occlusion && blockEntity instanceof OcclusionStamped stamped && this.isVanillaBlockEntity(blockEntity)) {
+                BlockPos pos = blockEntity.getBlockPos();
+                EntityOcclusion.recordBlockEntity(blockEntity, pos.getX(), pos.getY(), pos.getZ());
+
+                if (stamped.kora$occlusionStamp() == stamp) {
+                    continue;
+                }
             }
 
             // Disabled for now as it is relatively expensive to do virtual dispatch on getRenderBoundingBox when most
@@ -217,6 +241,23 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             renderBlockEntity(blockEntityRenderContext, dispatcher, blockEntity);
         }
 
+    }
+
+    // Kora: whether each block entity type is vanilla's, looked up once per type (render thread only).
+    private final Reference2BooleanOpenHashMap<BlockEntityType<?>> vanillaBlockEntityTypes = new Reference2BooleanOpenHashMap<>();
+
+    private boolean isVanillaBlockEntity(BlockEntity blockEntity) {
+        BlockEntityType<?> type = blockEntity.getType();
+        var map = this.vanillaBlockEntityTypes;
+
+        if (map.containsKey(type)) {
+            return map.getBoolean(type);
+        }
+
+        var key = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
+        boolean vanilla = key != null && Identifier.DEFAULT_NAMESPACE.equals(key.getNamespace());
+        map.put(type, vanilla);
+        return vanilla;
     }
 
     private static void renderBlockEntity(BlockEntityRenderContext context,
@@ -252,9 +293,20 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
 
     /**
      * Returns whether or not the entity intersects with any visible chunks in the graph.
+     *
+     * <p>Kora (decision 23: nothing a pixel would show is hidden): the box tested holds what the entity draws past its
+     * culling box: its shadow (out to the renderer's radius, times the entity's scale, and down to the block tops up
+     * to two blocks below its feet: EntityRenderer.extractShadow) and its fire when burning (FlameFeatureRenderer's
+     * quads reach 0.35 of its width past its sides and less than twice its width above it). Display entities are never
+     * skipped: a text or item display may be scaled far past the box its maker set. Then the occlusion culling's verdict
+     * (EntityOcclusion): the box, grown by how far the entity may move, is recorded for the next search, and the entity
+     * skipped while a current verdict hides a box it lies in; players and mannequins only with entities.culling.players.
+     *
+     * @param boundingBox the renderer's culling box, grown by half a block (EntityRenderer.shouldRender)
+     * @param shadowRadius the renderer's shadow radius
      * @return True if the entity is visible, otherwise false
      */
-    public boolean isEntityVisible(Entity entity, AABB boundingBox) {
+    public boolean isEntityVisible(Entity entity, AABB boundingBox, float shadowRadius) {
         if (!this.useEntityCulling || this.renderSectionManager.isInShadowPass()) {
             return true;
         }
@@ -264,7 +316,53 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             return true;
         }
 
-        return this.isBoxVisible(boundingBox);
+        if (entity instanceof Display) {
+            return true;
+        }
+
+        double minX = boundingBox.minX, minY = boundingBox.minY, minZ = boundingBox.minZ;
+        double maxX = boundingBox.maxX, maxY = boundingBox.maxY, maxZ = boundingBox.maxZ;
+        double x = entity.getX(), y = entity.getY(), z = entity.getZ();
+
+        float radius = entity instanceof LivingEntity living ? shadowRadius * Math.max(1.0F, living.getScale()) : shadowRadius;
+
+        if (radius > 0.0F) {
+            minX = Math.min(minX, x - radius);
+            maxX = Math.max(maxX, x + radius);
+            minZ = Math.min(minZ, z - radius);
+            maxZ = Math.max(maxZ, z + radius);
+        }
+
+        // the shadow lies on block tops from its feet down to one block below them (extractShadow); for an entity on the
+        // ground the lower ones are inside the block it stands on, which no pixel shows
+        minY = Math.min(minY, entity.onGround() ? y : Math.floor(y - 1.0));
+
+        if (entity.displayFireAnimation()) {
+            double width = entity.getBbWidth();
+            minX -= 0.35 * width;
+            maxX += 0.35 * width;
+            minZ -= 0.35 * width;
+            maxZ += 0.35 * width;
+            maxY += 2.0 * width;
+        }
+
+        if (!this.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ)) {
+            return false;
+        }
+
+        if (EntityOcclusion.enabled() && entity instanceof OcclusionStamped stamped && (EntityOcclusion.cullPlayers() || !(entity instanceof Avatar))) {
+            // How far it may move before a later frame draws the next search: three ticks at its last tick's pace. Only
+            // how often the verdict holds depends on it: one for a box the entity has left is never taken.
+            double dx = x - entity.xOld, dy = y - entity.yOld, dz = z - entity.zOld;
+            double margin = 0.0625 + 3.0 * Math.sqrt(dx * dx + dy * dy + dz * dz);
+            EntityOcclusion.recordEntity(entity, minX - margin, minY - margin, minZ - margin, maxX + margin, maxY + margin, maxZ + margin);
+
+            if (EntityOcclusion.isHidden(stamped, minX, minY, minZ, maxX, maxY, maxZ)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public boolean isBoxVisible(AABB box) {

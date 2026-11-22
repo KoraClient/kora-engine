@@ -221,6 +221,17 @@ public final class SearchFrustum {
     }
 
     /**
+     * Kora: forgets the camera's recent motion, once it holds still (RenderSectionManager#setCameraStill): the next
+     * search's margins are the smallest. The motion otherwise fades only as searches run, and a still camera searches
+     * rarely, so a teleport's move would keep the margins (and the raster's erosion, which follows them) at their largest
+     * for as long as the camera stood: past half a block, which takes walls one block thick out of the raster.
+     */
+    public void forgetMotion() {
+        this.recentTurn = 0.0;
+        this.recentMove = 0.0;
+    }
+
+    /**
      * Kora: how far apart two view-projection matrices may be, entry by entry, and still show the same view: a
      * hundred-thousandth, which turns the view by about a hundredth of a pixel at 1920 x 1080, or moves the eye by about
      * as much of a block. View bobbing settles by 0.6 a tick after the player stops walking and keeps changing the matrix

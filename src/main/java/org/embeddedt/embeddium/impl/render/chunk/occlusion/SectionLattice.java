@@ -410,6 +410,11 @@ public final class SectionLattice {
         return idx >= 0 && this.latticeSection[idx] != null ? idx : -1;
     }
 
+    /** Kora: {@link #installedIndex}, for the entities' occlusion culling, which reads a box's sections' occluders. */
+    int installedSlot(int x, int y, int z) {
+        return this.installedIndex(x, y, z);
+    }
+
     /**
      * Ensure the lattice window covers the search radius around the camera.
      *
@@ -508,12 +513,14 @@ public final class SectionLattice {
                                           boolean forLaterFrames,
                                           float rasterErosion,
                                           int rasterDrawLimit,
+                                          boolean rasterCullsSections,
+                                          EntityOcclusion.@Nullable Candidates candidates,
                                           int frame) {
         // Only a lattice that serves a shadow pass has a consumer for the root set, and recording it costs a store
         // per visible cell. Without shaders there is nobody to read it, so the search does not build it.
         this.culler.findVisible(visitor, viewport, this.visitState, searchDistance, numRegions,
                 useOcclusionCulling, allowFrustumClamping, this.shadowCuller != null, rasterAllowed, forLaterFrames,
-                rasterErosion, rasterDrawLimit, frame);
+                rasterErosion, rasterDrawLimit, rasterCullsSections, candidates, frame);
 
         return this.snapshot(this.visitState, this.mainSnapshotBuffers);
     }
@@ -557,7 +564,7 @@ public final class SectionLattice {
                     lightVector.x(), lightVector.y(), lightVector.z(), frame);
         } else {
             this.culler.findVisible(visitor, viewport, this.shadowVisitState, searchDistance, numRegions,
-                    false, false, false, false, false, 0f, -1, frame);
+                    false, false, false, false, false, 0f, -1, true, null, frame);
         }
 
         return this.snapshot(this.shadowVisitState, this.shadowSnapshotBuffers);

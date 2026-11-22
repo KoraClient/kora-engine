@@ -2,6 +2,7 @@ package org.embeddedt.embeddium.impl.render.chunk.lists;
 
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.SectionLattice;
 import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
 import org.embeddedt.embeddium.impl.render.chunk.sorting.SortState;
@@ -124,10 +125,12 @@ public class RenderListManager {
      * @param rasterDrawLimit Kora: the squared distance in sections out to which the raster draws occluders, testing every
      *                        section, or -1 for its own budget (OcclusionCuller#findVisible)
      * @param inline Kora: run the search now, on this thread, even when this manager's searches are asynchronous
+     * @param rasterCullsSections Kora: whether the raster culls sections or serves the occlusion culling of entities
+     *                            alone (OcclusionCuller#findVisible)
      */
     public void startGraphUpdate(Viewport viewport, int frame, int regionIdsLength, float searchDistance, boolean useOcclusionCulling,
                                  boolean rasterAllowed, boolean forLaterFrames, float rasterErosion, int rasterDrawLimit,
-                                 boolean inline, int targetQueueSize) {
+                                 boolean inline, int targetQueueSize, boolean rasterCullsSections) {
         if (this.shadow) {
             throw new IllegalStateException("startGraphUpdate is for the terrain pass; use startShadowGraphUpdate");
         }
@@ -139,7 +142,10 @@ public class RenderListManager {
         this.searchForLaterFrames = forLaterFrames;
         this.searchRasterErosion = rasterErosion;
         this.searchRasterDrawLimit = rasterDrawLimit;
+        this.searchRasterCullsSections = rasterCullsSections;
         this.searchLightVector = null;
+        // Kora: the entities' boxes recorded since the last terrain search, for its raster (EntityOcclusion).
+        this.searchCandidates = EntityOcclusion.takeForSearch();
         this.submitSearch(frame, regionIdsLength, targetQueueSize, viewport, searchDistance, inline);
     }
 
@@ -161,6 +167,10 @@ public class RenderListManager {
     private boolean searchForLaterFrames;
     private float searchRasterErosion;
     private int searchRasterDrawLimit = -1;
+    // Kora: whether the raster culls sections (else it serves the entities alone), and the candidates of the occlusion
+    // culling the terrain search holds from its submission to its join (EntityOcclusion; null in the shadow pass).
+    private boolean searchRasterCullsSections = true;
+    private EntityOcclusion.@Nullable Candidates searchCandidates;
     private @Nullable Vector3fc searchLightVector;
     // Kora: when the last search ended, written by it and read after it's joined (the join orders it), and when the render
     // thread came to join a search off it (lastSearchSlackNanos).
@@ -181,7 +191,8 @@ public class RenderListManager {
         } else {
             this.pendingVisibilitySnapshot = this.lattice.findVisible(visitor, this.searchViewport, this.searchDistance,
                     this.searchRegionIdsLength, this.searchUseOcclusionCulling, true, this.searchRasterAllowed,
-                    this.searchForLaterFrames, this.searchRasterErosion, this.searchRasterDrawLimit, this.searchFrame);
+                    this.searchForLaterFrames, this.searchRasterErosion, this.searchRasterDrawLimit,
+                    this.searchRasterCullsSections, this.searchCandidates, this.searchFrame);
         }
 
         // Sort the rebuild lists here rather than on the render thread when the result is joined
@@ -286,6 +297,12 @@ public class RenderListManager {
             this.lastUpdatedFrame = this.pendingLastUpdatedFrame;
 
             this.debugStatistics = null;
+
+            // Kora: the frame that draws this search's sections takes its verdicts on entities (EntityOcclusion).
+            if (this.searchCandidates != null) {
+                EntityOcclusion.publish(this.searchCandidates);
+                this.searchCandidates = null;
+            }
 
             this.graph.onSearchJoined();
         }

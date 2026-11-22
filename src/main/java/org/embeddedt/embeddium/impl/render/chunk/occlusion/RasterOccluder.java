@@ -189,6 +189,16 @@ public final class RasterOccluder extends BoxOccluder {
         occludeSection(data);
     }
 
+    /**
+     * KORA: draws a section's occluder boxes, untested, at its own distance: the search whose raster serves the occlusion
+     * culling of entities alone (the modern path, where the GPU culls the sections; OcclusionCuller).
+     */
+    public void occludeSectionAt(int originX, int originY, int originZ, int[] data, int squaredChunkDist) {
+        prepareRegion(originX, originY, originZ, PackedBox.rangeFromSquareChunkDist(squaredChunkDist), squaredChunkDist);
+        occludeSection(data);
+    }
+
+
     /** Draws the section's occluder boxes for the region prepared by the last {@link #testSection}. */
     public void occludeSection(int[] data) {
         if (!AbstractRasterizer.STATS) {

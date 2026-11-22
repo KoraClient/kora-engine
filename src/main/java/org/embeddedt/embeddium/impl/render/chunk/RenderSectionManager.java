@@ -28,6 +28,7 @@ import org.embeddedt.embeddium.impl.render.chunk.lists.SectionTicker;
 import org.embeddedt.embeddium.impl.render.chunk.lists.SortedRenderLists;
 import org.embeddedt.embeddium.impl.render.chunk.metrics.RenderSectionMetricsTracker;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.OcclusionCuller;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.RasterBudget;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
@@ -177,8 +178,9 @@ public abstract class RenderSectionManager {
         this.minSection = minSection;
         this.maxSection = maxSection;
         this.stillRaster = !this.useRasterOcclusionCulling() && this.wantsStillRaster();
+        this.entityOccluders = EntityOcclusion.enabled();
         AsyncOcclusionMode asyncMode = ASYNC_SEARCH ? AsyncOcclusionMode.EVERYTHING : this.getAsyncOcclusionMode();
-        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.buildsRasterOccluders());
+        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.buildsOccluders());
         this.renderListManager = new RenderListManager(this.sectionGraph, false, asyncMode, this.createSectionTicker());
         if (hasShadowPass) {
             this.shadowRenderListManager = new RenderListManager(this.sectionGraph, true, asyncMode, this.createSectionTicker());
@@ -227,9 +229,19 @@ public abstract class RenderSectionManager {
                 && !(this.chunkRenderer instanceof DefaultChunkRenderer renderer && renderer.hasGpuCulling());
     }
 
-    /** Kora: whether the chunk builds make the raster's occluders (the raster runs in some searches). */
+    /** Kora: whether the raster culls sections in some searches (the 3.3 path; the options file's raster). */
     protected boolean buildsRasterOccluders() {
         return this.stillRaster || this.useRasterOcclusionCulling();
+    }
+
+    // Kora: the occlusion culling of entities and block entities (EntityOcclusion, entities.culling), which needs the
+    // raster: where the raster doesn't cull sections (the modern path, where the GPU does), it runs for the entities alone
+    // in the searches off the render thread (createTerrainRenderList).
+    private final boolean entityOccluders;
+
+    /** Kora: whether the chunk builds make the raster's occluders, for sections or for the entities' culling. */
+    protected boolean buildsOccluders() {
+        return this.buildsRasterOccluders() || this.entityOccluders;
     }
 
     /**
@@ -254,7 +266,19 @@ public abstract class RenderSectionManager {
             return;
         }
 
+        boolean wasStill = this.cameraStill;
         this.cameraStill = now - this.cameraMovedAt >= STILL_NANOS;
+
+        // Kora: a camera that has come to rest forgets its motion, so the next search has the smallest margins, and with
+        // the entities' occlusion culling one search follows at once: the last one's raster was shrunk for the motion,
+        // which walls one block thick don't survive (SearchFrustum#forgetMotion).
+        if (this.cameraStill && !wasStill) {
+            this.searchFrustum.forgetMotion();
+
+            if (this.entityOccluders) {
+                this.markGraphDirty();
+            }
+        }
 
         if (this.buildsRasterOccluders() && this.cameraStill && !this.lastSearchExact) {
             this.markGraphDirty();
@@ -518,7 +542,12 @@ public abstract class RenderSectionManager {
         }
 
         // With the raster in motion, not in a search on the render thread, where it would cost the frame what it saves.
-        final boolean rasterAllowed = !this.stillRaster || this.cameraStill || (RASTER_IN_MOTION && ASYNC_SEARCH && !inline);
+        // Kora: only where the raster culls sections at all (buildsRasterOccluders); elsewhere it runs for the entities'
+        // occlusion culling alone, likewise only off the render thread (a search here then finds no entity hidden).
+        final boolean sectionRaster = this.buildsRasterOccluders()
+                && (!this.stillRaster || this.cameraStill || (RASTER_IN_MOTION && ASYNC_SEARCH && !inline));
+        final boolean entityRaster = !sectionRaster && this.entityOccluders && ASYNC_SEARCH && !inline;
+        final boolean rasterAllowed = sectionRaster || entityRaster;
         float rasterErosion = 0f;
         int rasterDrawLimit = -1;
 
@@ -528,12 +557,12 @@ public abstract class RenderSectionManager {
             rasterDrawLimit = this.nextRasterDrawLimit(frame, searchDistance);
         }
 
-        this.lastSearchExact = rasterAllowed && (exact || !ASYNC_SEARCH);
+        this.lastSearchExact = sectionRaster && (exact || !ASYNC_SEARCH);
         this.lastSearchDrawLimited = rasterDrawLimit >= 0 && !inline;
 
         this.renderListManager.startGraphUpdate(searchViewport, frame, this.regions.getRegionIdsLength(),
                 searchDistance, useOcclusionCulling, rasterAllowed, ASYNC_SEARCH, rasterErosion, rasterDrawLimit, inline,
-                this.getTargetQueueSize());
+                this.getTargetQueueSize(), sectionRaster);
     }
 
     // Kora: the raster in every search off the render thread, the camera moving or not (the 3.3 path, where the GPU doesn't

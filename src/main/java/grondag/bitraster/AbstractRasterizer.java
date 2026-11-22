@@ -165,6 +165,15 @@ public abstract class AbstractRasterizer {
 	/** One bit per tile, set once the tile is fully covered, so scans can skip covered runs 64 tiles at a time. */
 	long[] fullBits;
 
+	/**
+	 * KORA: the tiles drawing may touch (inclusive), all of them but while one entity's own occluders are drawn for its
+	 * test alone (BoxOccluder#isBoxVisibleWithOwnOccluders), with the tiles saved before and restored after.
+	 */
+	int clipMinTileX, clipMinTileY, clipMaxTileX = Integer.MAX_VALUE, clipMaxTileY = Integer.MAX_VALUE;
+	private long[] savedTiles = new long[256];
+	private long[] savedFullBits = new long[64];
+	private int savedMinTileX, savedMinTileY, savedMaxTileX, savedMaxTileY;
+
 	final EventFiller[] EVENT_FILLERS = new EventFiller[0x1000];
 
 	/** Bounds of current triangle - pixel coordinates. */
@@ -921,10 +930,14 @@ public abstract class AbstractRasterizer {
 	}
 
 	final void drawQuad() {
-		final int minTileX = minPixelX >> TILE_AXIS_SHIFT;
-		final int maxTileX = maxPixelX >> TILE_AXIS_SHIFT;
-		final int minTileY = minPixelY >> TILE_AXIS_SHIFT;
-		final int maxTileY = maxPixelY >> TILE_AXIS_SHIFT;
+		// KORA: within the clip (the whole buffer but for one entity's own occluders)
+		final int minTileX = Math.max(minPixelX >> TILE_AXIS_SHIFT, clipMinTileX);
+		final int maxTileX = Math.min(maxPixelX >> TILE_AXIS_SHIFT, clipMaxTileX);
+		final int minTileY = Math.max(minPixelY >> TILE_AXIS_SHIFT, clipMinTileY);
+		final int maxTileY = Math.min(maxPixelY >> TILE_AXIS_SHIFT, clipMaxTileY);
+		if (minTileX > maxTileX || minTileY > maxTileY) {
+			return;
+		}
 		final long[] tiles = this.tiles;
 		final long[] fullBits = this.fullBits;
 		for (int tileY = minTileY; tileY <= maxTileY; tileY++) {
@@ -987,6 +1000,81 @@ public abstract class AbstractRasterizer {
 		}
 
 		if (STATS && !edgesReady) STAT_D_NOOP++;
+	}
+
+	/**
+	 * KORA: the tiles holding the listed projected vertices ({@link #setupBoxVertices}) grown by a test's dilation and a
+	 * pixel more, clamped to the buffer, into {@code out} as min x, min y, max x, max y. A test of the polygon through those
+	 * vertices reads no tile outside them.
+	 */
+	final void vertexTileBounds(int[] vertices, int count, int[] out) {
+		final int[] data = vertexData;
+		int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
+
+		for (int i = 0; i < count; i++) {
+			final int v = vertices[i];
+			final int px = data[v + PV_PX] >> PRECISION_BITS;
+			final int py = data[v + PV_PY] >> PRECISION_BITS;
+			if (px < minX) minX = px;
+			if (px > maxX) maxX = px;
+			if (py < minY) minY = py;
+			if (py > maxY) maxY = py;
+		}
+
+		final int grow = TEST_DILATION_PIXELS + 1;
+		out[0] = Math.max(0, minX - grow) >> TILE_AXIS_SHIFT;
+		out[1] = Math.max(0, minY - grow) >> TILE_AXIS_SHIFT;
+		out[2] = Math.min(lastPixelX, maxX + grow) >> TILE_AXIS_SHIFT;
+		out[3] = Math.min(lastPixelY, maxY + grow) >> TILE_AXIS_SHIFT;
+	}
+
+	/** KORA: saves the tiles from (minTileX, minTileY) to (maxTileX, maxTileY), inclusive, with their full bits, and clips drawing to them. */
+	final void saveTilesAndClip(int minTileX, int minTileY, int maxTileX, int maxTileY) {
+		final int w = maxTileX - minTileX + 1;
+		final int h = maxTileY - minTileY + 1;
+		// the full bits' words each row of the rectangle touches: at most w / 64 + 2
+		final int wordsPerRow = (w >> 6) + 2;
+
+		if (savedTiles.length < w * h) savedTiles = new long[Math.max(w * h, savedTiles.length * 2)];
+		if (savedFullBits.length < wordsPerRow * h) savedFullBits = new long[Math.max(wordsPerRow * h, savedFullBits.length * 2)];
+
+		for (int r = 0; r < h; r++) {
+			final int rowBase = (minTileY + r) * tileWidth;
+			System.arraycopy(tiles, rowBase + minTileX, savedTiles, r * w, w);
+			final int firstWord = (rowBase + minTileX) >> 6;
+			final int lastWord = (rowBase + maxTileX) >> 6;
+			System.arraycopy(fullBits, firstWord, savedFullBits, r * wordsPerRow, lastWord - firstWord + 1);
+		}
+
+		savedMinTileX = minTileX;
+		savedMinTileY = minTileY;
+		savedMaxTileX = maxTileX;
+		savedMaxTileY = maxTileY;
+		clipMinTileX = minTileX;
+		clipMinTileY = minTileY;
+		clipMaxTileX = maxTileX;
+		clipMaxTileY = maxTileY;
+	}
+
+	/** KORA: ends the clip and puts back the tiles {@link #saveTilesAndClip} saved, as they were. */
+	final void restoreTilesAndUnclip() {
+		final int minTileX = savedMinTileX, maxTileX = savedMaxTileX;
+		final int w = maxTileX - minTileX + 1;
+		final int h = savedMaxTileY - savedMinTileY + 1;
+		final int wordsPerRow = (w >> 6) + 2;
+
+		for (int r = 0; r < h; r++) {
+			final int rowBase = (savedMinTileY + r) * tileWidth;
+			System.arraycopy(savedTiles, r * w, tiles, rowBase + minTileX, w);
+			final int firstWord = (rowBase + minTileX) >> 6;
+			final int lastWord = (rowBase + maxTileX) >> 6;
+			System.arraycopy(savedFullBits, r * wordsPerRow, fullBits, firstWord, lastWord - firstWord + 1);
+		}
+
+		clipMinTileX = 0;
+		clipMinTileY = 0;
+		clipMaxTileX = Integer.MAX_VALUE;
+		clipMaxTileY = Integer.MAX_VALUE;
 	}
 
 	/** Sets the full bits of tiles {@code from} through {@code to} inclusive. */
