@@ -324,5 +324,10 @@ The commits after the import hold every change; in short:
     verdicts at the join); `SectionLattice.findVisible` and `installedSlot`; `OcclusionCuller.findVisible` and its
     search loop; `RenderSectionManager.createTerrainRenderList`; `ModernRenderSectionManager.createRebuildTask`;
     `SimpleWorldRenderer.setupTerrain` (`EntityOcclusion.endTerrainSetup`).
+  - For the checks (the frame-time prompt's Block entities, 2026-11-25): `-Dkora.entities.culling.debug=true` logs each
+    terrain search as it's submitted (`RenderSectionManager.createTerrainRenderList`: on the render thread or off it, the
+    raster for sections, for entities or none, the camera still or moving) and as it's joined (`EntityOcclusion.publish`,
+    which now takes the search's frame and whether it ran inline: tested or not, its candidates, how many it hid), to find
+    which search's verdicts stand once the camera stands (`hidden`'s lost verdicts, docs/hud/PHASE4.md 3.5).
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

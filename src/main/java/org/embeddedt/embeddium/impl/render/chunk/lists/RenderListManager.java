@@ -300,7 +300,7 @@ public class RenderListManager {
 
             // Kora: the frame that draws this search's sections takes its verdicts on entities (EntityOcclusion).
             if (this.searchCandidates != null) {
-                EntityOcclusion.publish(this.searchCandidates);
+                EntityOcclusion.publish(this.searchCandidates, this.lastUpdatedFrame, !this.lastJoinTimed);
                 this.searchCandidates = null;
             }
 

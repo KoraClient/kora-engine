@@ -35,6 +35,16 @@ public final class EntityOcclusion {
     /** Boxes are tested as the raster's packed boxes, whose sizes go up to 31 blocks on an axis; larger ones are drawn. */
     static final int MAX_BOX_SIZE = 31;
 
+    /**
+     * KORA: -Dkora.entities.culling.debug=true logs each terrain search as it's submitted (RenderSectionManager: on the
+     * render thread or off it, with the raster or not, the camera still or not) and as it's joined (here: whether it
+     * tested its candidates, how many it had and hid): which search's verdicts stand once the camera stands, for `hidden`'s
+     * lost verdicts (docs/hud/PHASE4.md 3.5, docs/blockentities/PHASE0.md). For the checks only: it logs from the render
+     * thread.
+     */
+    public static final boolean DEBUG = Boolean.getBoolean("kora.entities.culling.debug");
+    public static final org.apache.logging.log4j.Logger DEBUG_LOG = org.apache.logging.log4j.LogManager.getLogger("Kora");
+
     // Kora's startup always sets these (configure); the check tool, without the game, reads the dev flags.
     private static boolean enabled = !"false".equals(System.getProperty("kora.entities.culling"));
     private static boolean cullPlayers = "true".equals(System.getProperty("kora.entities.culling.players"));
@@ -136,9 +146,24 @@ public final class EntityOcclusion {
         return taken;
     }
 
-    /** A terrain search was joined: its hidden candidates get a new stamp, which every other's then lacks. */
-    public static void publish(Candidates searched) {
+    /**
+     * A terrain search was joined: its hidden candidates get a new stamp, which every other's then lacks. [frame] and
+     * [inline] (the search's frame, and whether it ran on the render thread) are for the debug log.
+     */
+    public static void publish(Candidates searched, int frame, boolean inline) {
         stamp = stamp == Integer.MAX_VALUE ? 1 : stamp + 1;
+
+        if (DEBUG) {
+            int hidden = 0;
+            for (int i = 0, n = searched.count; i < n; i++) {
+                if (searched.hidden[i]) {
+                    hidden++;
+                }
+            }
+            DEBUG_LOG.info("Kora culling: search of frame {} joined ({}), {}: {} candidates, {} hidden, stamp {}", frame,
+                    inline ? "on the render thread" : "off it", searched.tested ? "tested" : "not tested", searched.count,
+                    searched.tested ? hidden : 0, stamp);
+        }
 
         if (searched.tested) {
             for (int i = 0, n = searched.count; i < n; i++) {

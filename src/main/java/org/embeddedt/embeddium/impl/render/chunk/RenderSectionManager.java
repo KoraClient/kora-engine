@@ -560,6 +560,12 @@ public abstract class RenderSectionManager {
         this.lastSearchExact = sectionRaster && (exact || !ASYNC_SEARCH);
         this.lastSearchDrawLimited = rasterDrawLimit >= 0 && !inline;
 
+        if (EntityOcclusion.DEBUG) {
+            EntityOcclusion.DEBUG_LOG.info("Kora culling: search of frame {} submitted ({}), raster {}, camera {}", frame,
+                    inline ? "on the render thread" : "off it",
+                    sectionRaster ? "for sections" : entityRaster ? "for entities" : "none", this.cameraStill ? "still" : "moving");
+        }
+
         this.renderListManager.startGraphUpdate(searchViewport, frame, this.regions.getRegionIdsLength(),
                 searchDistance, useOcclusionCulling, rasterAllowed, ASYNC_SEARCH, rasterErosion, rasterDrawLimit, inline,
                 this.getTargetQueueSize(), sectionRaster);
