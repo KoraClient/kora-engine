@@ -107,6 +107,9 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
             return;
         }
 
+        // Kora: everything kept from the world is read again (WorldChanges).
+        org.embeddedt.embeddium.impl.render.chunk.WorldChanges.bump();
+
         // If we have a world is already loaded, unload the renderer
         if (this.world != null) {
             this.unloadWorld();
@@ -416,6 +419,9 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     }
 
     public void reload() {
+        // Kora: everything kept from the world is read again (WorldChanges).
+        org.embeddedt.embeddium.impl.render.chunk.WorldChanges.bump();
+
         if (this.world == null) {
             return;
         }
@@ -615,6 +621,8 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
      * Schedules a chunk rebuild for the render belonging to the given chunk section position.
      */
     public void scheduleRebuildForChunk(int x, int y, int z, boolean important) {
+        // Kora: what was read from the world and kept may have changed (WorldChanges).
+        org.embeddedt.embeddium.impl.render.chunk.WorldChanges.bump();
         this.renderSectionManager.scheduleRebuild(x, y, z, important);
     }
 

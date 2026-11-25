@@ -86,6 +86,10 @@ public class ChunkTracker implements ClientChunkEventListener {
             return;
         }
 
+        // Kora: a chunk's blocks or light arrived (the packet's handler, before any frame extracts from it): what its
+        // neighbors read and kept may have changed (a chest's other half, light: WorldChanges).
+        org.embeddedt.embeddium.impl.render.chunk.WorldChanges.bump();
+
         this.chunkStatus.put(key, cur);
 
         this.updateNeighbors(x, z);
@@ -101,6 +105,9 @@ public class ChunkTracker implements ClientChunkEventListener {
         if (prev == cur) {
             return;
         }
+
+        // Kora: a chunk unloaded (WorldChanges).
+        org.embeddedt.embeddium.impl.render.chunk.WorldChanges.bump();
 
         if (cur == this.chunkStatus.defaultReturnValue()) {
             this.chunkStatus.remove(key);

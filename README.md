@@ -339,5 +339,11 @@ The commits after the import hold every change; in short:
     search asked for by the above, and once a second the entities a frame by their way through
     `CeleritasWorldRenderer.isEntityVisible` and the untested candidates (`EntityOcclusion.countFrame`), to find which
     search's verdicts stand once the camera stands (`hidden`'s lost verdicts, docs/hud/PHASE4.md 3.5).
+- **The world's change count** (the frame-time prompt's Block entities, Phase 4; docs/blockentities/PHASE4.md): new
+  `render/chunk/WorldChanges`, a count bumped by every section marked dirty (`SimpleWorldRenderer.scheduleRebuildForChunk`,
+  where vanilla's block and light changes land), every chunk's blocks or light arriving or leaving
+  (`ChunkTracker.onChunkStatusAdded`, `onChunkStatusRemoved`), a reload and a change of world (`SimpleWorldRenderer.reload`,
+  `setWorld`). Kora keeps values read from the world with it (a block entity's light, a chest's other half): they hold
+  while it doesn't move.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.
