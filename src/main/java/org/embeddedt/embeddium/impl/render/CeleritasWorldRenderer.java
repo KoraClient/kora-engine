@@ -221,7 +221,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             // mixins are turned off in the engine's config file (the kora-terrain reference): then nothing is culled.
             if (occlusion && blockEntity instanceof OcclusionStamped stamped && this.isVanillaBlockEntity(blockEntity)) {
                 BlockPos pos = blockEntity.getBlockPos();
-                EntityOcclusion.recordBlockEntity(blockEntity, pos.getX(), pos.getY(), pos.getZ());
+                EntityOcclusion.recordBlockEntity(stamped, pos.getX(), pos.getY(), pos.getZ());
 
                 if (stamped.kora$occlusionStamp() == stamp) {
                     continue;
@@ -308,15 +308,24 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
      */
     public boolean isEntityVisible(Entity entity, AABB boundingBox, float shadowRadius) {
         if (!this.useEntityCulling || this.renderSectionManager.isInShadowPass()) {
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.countEarly++;
+            }
             return true;
         }
 
         // Ensure entities with outlines or nametags are always visible
         if (ClientUtil.shouldEntityAppearGlowing(entity) || entity.shouldShowName()) {
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.countEarly++;
+            }
             return true;
         }
 
         if (entity instanceof Display) {
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.countEarly++;
+            }
             return true;
         }
 
@@ -347,6 +356,9 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         }
 
         if (!this.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ)) {
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.countOutside++;
+            }
             return false;
         }
 
@@ -355,11 +367,20 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             // how often the verdict holds depends on it: one for a box the entity has left is never taken.
             double dx = x - entity.xOld, dy = y - entity.yOld, dz = z - entity.zOld;
             double margin = 0.0625 + 3.0 * Math.sqrt(dx * dx + dy * dy + dz * dz);
-            EntityOcclusion.recordEntity(entity, minX - margin, minY - margin, minZ - margin, maxX + margin, maxY + margin, maxZ + margin);
+            EntityOcclusion.recordEntity(stamped, minX - margin, minY - margin, minZ - margin, maxX + margin, maxY + margin, maxZ + margin);
+
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.countRecorded++;
+            }
 
             if (EntityOcclusion.isHidden(stamped, minX, minY, minZ, maxX, maxY, maxZ)) {
+                if (EntityOcclusion.DEBUG) {
+                    EntityOcclusion.countHidden++;
+                }
                 return false;
             }
+        } else if (EntityOcclusion.DEBUG) {
+            EntityOcclusion.countEarly++;
         }
 
         return true;

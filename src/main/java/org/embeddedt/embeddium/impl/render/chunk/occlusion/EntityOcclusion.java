@@ -45,6 +45,37 @@ public final class EntityOcclusion {
     public static final boolean DEBUG = Boolean.getBoolean("kora.entities.culling.debug");
     public static final org.apache.logging.log4j.Logger DEBUG_LOG = org.apache.logging.log4j.LogManager.getLogger("Kora");
 
+    /**
+     * KORA: a search tests the candidates recorded by the frame before its submission, which that frame drew with an
+     * earlier search's sections: those only a later search's sections show (a barn's mobs, once the last uploads opened
+     * the barn's sections to the search) and those that came into view or were spawned since, it never tests; and a
+     * search on the render thread tests none where the raster runs for the entities alone (the modern path: only off the
+     * render thread). While the camera moves more searches follow; while it stands none may (once every section is
+     * uploaded nothing marks the graph dirty), and those would be drawn every frame until it moves: `hidden`'s barns in
+     * one launch out of a few (docs/hud/PHASE4.md 3.5, docs/blockentities/PHASE1.md). So a search marks every candidate it
+     * tested with its stamp, a frame counts the candidates it records without the current one, and
+     * RenderSectionManager#setCameraStill asks for one more search while the camera stands and the last frame counted
+     * any (at most four a second), which takes that frame's candidates: once the camera stands, the verdicts in use are
+     * for everything it draws. -Dkora.entities.culling.retest=false: as before.
+     */
+    public static final boolean RETEST = !"false".equals(System.getProperty("kora.entities.culling.retest"));
+    // The candidates recorded since the last join that no search since tested; whether the last join tested its
+    // candidates, and whether it ran on the render thread.
+    private static int untestedRecorded;
+    private static boolean lastJoinTested, lastJoinInline;
+
+    /**
+     * How many candidates were recorded since the last call that no search since the last join tested, when another
+     * search would test them: the last join tested its candidates, or ran on the render thread, where the raster may not
+     * run for the entities alone; not after a search off it that couldn't test (its camera in an unloaded section or
+     * inside blocks), which another would only repeat. Clears the count.
+     */
+    public static int takeUntestedRecorded() {
+        int untested = untestedRecorded;
+        untestedRecorded = 0;
+        return lastJoinTested || lastJoinInline ? untested : 0;
+    }
+
     // Kora's startup always sets these (configure); the check tool, without the game, reads the dev flags.
     private static boolean enabled = !"false".equals(System.getProperty("kora.entities.culling"));
     private static boolean cullPlayers = "true".equals(System.getProperty("kora.entities.culling.players"));
@@ -152,6 +183,10 @@ public final class EntityOcclusion {
      */
     public static void publish(Candidates searched, int frame, boolean inline) {
         stamp = stamp == Integer.MAX_VALUE ? 1 : stamp + 1;
+        // what the frames before recorded was counted against the last stamp: the next frame counts against this one
+        untestedRecorded = 0;
+        lastJoinTested = searched.tested;
+        lastJoinInline = inline;
 
         if (DEBUG) {
             int hidden = 0;
@@ -167,8 +202,11 @@ public final class EntityOcclusion {
 
         if (searched.tested) {
             for (int i = 0, n = searched.count; i < n; i++) {
+                var owner = (OcclusionStamped) searched.owners[i];
+                owner.kora$setTested(stamp);
+
                 if (searched.hidden[i]) {
-                    ((OcclusionStamped) searched.owners[i]).kora$setOccluded(stamp,
+                    owner.kora$setOccluded(stamp,
                             searched.x0[i], searched.y0[i], searched.z0[i], searched.x1[i], searched.y1[i], searched.z1[i]);
                 }
             }
@@ -185,6 +223,10 @@ public final class EntityOcclusion {
         }
 
         takenThisFrame = false;
+
+        if (DEBUG) {
+            countFrame();
+        }
     }
 
     /** Whether a stamped owner is hidden in this frame: its stamp current, and the box given inside the tested one. */
@@ -193,20 +235,58 @@ public final class EntityOcclusion {
     }
 
     /** Records an entity's box (in blocks, already grown) for the next search, rounded out to whole blocks. */
-    public static void recordEntity(Object owner, double x0, double y0, double z0, double x1, double y1, double z1) {
+    public static void recordEntity(OcclusionStamped owner, double x0, double y0, double z0, double x1, double y1, double z1) {
         int bx0 = (int) Math.floor(x0), by0 = (int) Math.floor(y0), bz0 = (int) Math.floor(z0);
         int bx1 = (int) Math.ceil(x1), by1 = (int) Math.ceil(y1), bz1 = (int) Math.ceil(z1);
 
         if (bx1 - bx0 > MAX_BOX_SIZE || by1 - by0 > MAX_BOX_SIZE || bz1 - bz0 > MAX_BOX_SIZE) {
+            if (DEBUG) {
+                countTooLarge++;
+            }
             return;
         }
 
         filling.add(owner, bx0, by0, bz0, bx1, by1, bz1);
+        noteUntested(owner);
+    }
+
+    // Counts a candidate no search since the last join tested (RETEST).
+    private static void noteUntested(OcclusionStamped owner) {
+        if (owner.kora$testedStamp() != stamp) {
+            untestedRecorded++;
+
+            if (DEBUG) {
+                countUntested++;
+            }
+        }
+    }
+
+    // KORA: the debug counters of CeleritasWorldRenderer#isEntityVisible's ways out (DEBUG), logged once a second: drawn
+    // without a record (no culling for it: glowing, a name shown, a display entity), outside every visible section,
+    // recorded (and of those hidden, and untested: RETEST), too large to record. Render thread only.
+    public static long countEarly, countOutside, countRecorded, countHidden, countTooLarge;
+    private static long countUntested, countFrames, countLogged;
+
+    /** The frame's extraction is done (DEBUG): the counters logged once a second, as averages a frame. */
+    public static void countFrame() {
+        countFrames++;
+        long now = System.nanoTime();
+
+        if (now - countLogged >= 1_000_000_000L) {
+            if (countFrames > 0 && countLogged != 0) {
+                DEBUG_LOG.info("Kora culling: entities a frame: {} drawn unrecorded, {} outside the visible sections, {} recorded ({} hidden), {} too large; candidates untested {}",
+                        countEarly / countFrames, countOutside / countFrames, countRecorded / countFrames, countHidden / countFrames,
+                        countTooLarge / countFrames, countUntested / countFrames);
+            }
+            countEarly = countOutside = countRecorded = countHidden = countTooLarge = countUntested = countFrames = 0;
+            countLogged = now;
+        }
     }
 
     /** Records a block entity at (x, y, z) for the next search: its block and one block around it. */
-    public static void recordBlockEntity(Object owner, int x, int y, int z) {
+    public static void recordBlockEntity(OcclusionStamped owner, int x, int y, int z) {
         filling.add(owner, x - 1, y - 1, z - 1, x + 2, y + 2, z + 2);
+        noteUntested(owner);
     }
 
     /**

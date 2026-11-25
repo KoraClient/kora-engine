@@ -7,7 +7,8 @@ import org.spongepowered.asm.mixin.Unique;
 
 /**
  * KORA: an entity's occlusion verdict (EntityOcclusion): the stamp of the search that found it hidden and the box, in
- * whole blocks, that search tested. Written and read on the render thread only. Seven ints per entity, no initializers.
+ * whole blocks, that search tested, and the stamp of the last search that tested it (EntityOcclusion#RETEST). Written and
+ * read on the render thread only. Eight ints per entity, no initializers.
  */
 @Mixin(Entity.class)
 public abstract class EntityOcclusionStampMixin implements OcclusionStamped {
@@ -15,6 +16,18 @@ public abstract class EntityOcclusionStampMixin implements OcclusionStamped {
     private int kora$stamp;
     @Unique
     private int kora$x0, kora$y0, kora$z0, kora$x1, kora$y1, kora$z1;
+    @Unique
+    private int kora$tested;
+
+    @Override
+    public int kora$testedStamp() {
+        return this.kora$tested;
+    }
+
+    @Override
+    public void kora$setTested(int stamp) {
+        this.kora$tested = stamp;
+    }
 
     @Override
     public int kora$occlusionStamp() {

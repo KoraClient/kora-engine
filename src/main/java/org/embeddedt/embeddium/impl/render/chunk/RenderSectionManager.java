@@ -208,6 +208,11 @@ public abstract class RenderSectionManager {
     // 1000 FPS a flying camera often stands still for a frame.
     private static final long STILL_NANOS = 100_000_000L;
 
+    // Kora: a search for candidates no search tested at most this often while the camera stands (EntityOcclusion#RETEST):
+    // where entities keep coming into view or being spawned, four searches a second at most, not one a frame.
+    private static final long RETEST_NANOS = 250_000_000L;
+    private long retestedAt;
+
     // Kora: the terrain search off the render thread while the camera moves little (docs/PHASE2.md 1). Each frame draws
     // the search the frame before started on the search thread (upstream's asynchronous search), over a frustum
     // SearchFrustum widens by what a frame's move can bring into view; a frame that moved or turned further than that
@@ -254,6 +259,9 @@ public abstract class RenderSectionManager {
      */
     public void setCameraStill(boolean unmoved) {
         long now = System.nanoTime();
+        // Kora: the candidates the last frame drew that no search since the last join tested (EntityOcclusion#RETEST);
+        // dropped while the camera moves, as more searches follow anyway.
+        int untested = EntityOcclusion.takeUntestedRecorded();
 
         if (!unmoved) {
             this.cameraMovedAt = now;
@@ -277,6 +285,17 @@ public abstract class RenderSectionManager {
 
             if (this.entityOccluders) {
                 this.markGraphDirty();
+            }
+        }
+
+        // Kora: the camera stands, and the last frame drew candidates no search tested: one more, which takes that frame's,
+        // at most every RETEST_NANOS (EntityOcclusion#RETEST).
+        if (untested > 0 && this.cameraStill && this.entityOccluders && EntityOcclusion.RETEST && now - this.retestedAt >= RETEST_NANOS) {
+            this.retestedAt = now;
+            this.markGraphDirty();
+
+            if (EntityOcclusion.DEBUG) {
+                EntityOcclusion.DEBUG_LOG.info("Kora culling: the camera stands and the last frame drew {} candidates no search tested: one more asked for", untested);
             }
         }
 

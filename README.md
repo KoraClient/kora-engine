@@ -324,10 +324,20 @@ The commits after the import hold every change; in short:
     verdicts at the join); `SectionLattice.findVisible` and `installedSlot`; `OcclusionCuller.findVisible` and its
     search loop; `RenderSectionManager.createTerrainRenderList`; `ModernRenderSectionManager.createRebuildTask`;
     `SimpleWorldRenderer.setupTerrain` (`EntityOcclusion.endTerrainSetup`).
+  - Once the camera stands, the verdicts in use cover what it draws (the frame-time prompt's Block entities, its first
+    item; docs/blockentities/PHASE1.md 1): a search tests the candidates the frame before its submission recorded, drawn
+    from an earlier search's sections, so it never tests what only its own sections show (and a search on the render
+    thread tests none where the raster runs for the entities alone); while the camera stands no other search may follow.
+    Each candidate a search tested carries its stamp (`OcclusionStamped.kora$testedStamp`, an int more on the stamp
+    mixins), a frame counts the candidates it records without the current one (`EntityOcclusion.takeUntestedRecorded`),
+    and `RenderSectionManager.setCameraStill` asks for one more search while the camera stands and the last frame counted
+    any, at most every 250 ms. `-Dkora.entities.culling.retest=false`: as before.
   - For the checks (the frame-time prompt's Block entities, 2026-11-25): `-Dkora.entities.culling.debug=true` logs each
     terrain search as it's submitted (`RenderSectionManager.createTerrainRenderList`: on the render thread or off it, the
     raster for sections, for entities or none, the camera still or moving) and as it's joined (`EntityOcclusion.publish`,
-    which now takes the search's frame and whether it ran inline: tested or not, its candidates, how many it hid), to find
-    which search's verdicts stand once the camera stands (`hidden`'s lost verdicts, docs/hud/PHASE4.md 3.5).
+    which now takes the search's frame and whether it ran inline: tested or not, its candidates, how many it hid), each
+    search asked for by the above, and once a second the entities a frame by their way through
+    `CeleritasWorldRenderer.isEntityVisible` and the untested candidates (`EntityOcclusion.countFrame`), to find which
+    search's verdicts stand once the camera stands (`hidden`'s lost verdicts, docs/hud/PHASE4.md 3.5).
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

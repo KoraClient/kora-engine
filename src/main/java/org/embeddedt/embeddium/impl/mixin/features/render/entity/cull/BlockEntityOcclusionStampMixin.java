@@ -6,14 +6,26 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 /**
- * KORA: a block entity's occlusion verdict (EntityOcclusion): the stamp of the search that found it hidden. A block
- * entity doesn't move, so the box its search tested (its block and one around it) always holds it. Written and read on the
- * render thread only.
+ * KORA: a block entity's occlusion verdict (EntityOcclusion): the stamp of the search that found it hidden, and of the
+ * last search that tested it (EntityOcclusion#RETEST). A block entity doesn't move, so the box its search tested (its
+ * block and one around it) always holds it. Written and read on the render thread only.
  */
 @Mixin(BlockEntity.class)
 public abstract class BlockEntityOcclusionStampMixin implements OcclusionStamped {
     @Unique
     private int kora$stamp;
+    @Unique
+    private int kora$tested;
+
+    @Override
+    public int kora$testedStamp() {
+        return this.kora$tested;
+    }
+
+    @Override
+    public void kora$setTested(int stamp) {
+        this.kora$tested = stamp;
+    }
 
     @Override
     public int kora$occlusionStamp() {
