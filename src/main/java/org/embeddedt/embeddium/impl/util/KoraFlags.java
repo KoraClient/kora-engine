@@ -21,6 +21,12 @@ public final class KoraFlags {
      */
     public static final boolean KEEP_FRAMEBUFFER = !"false".equals(System.getProperty("kora.fbo"));
 
+    /**
+     * {@code -Dkora.framepacing.debug=true}: the render-ahead limit's waits timed (RenderAheadManager), for Kora's log of
+     * each second (Frame pacing, docs/framepacing/PHASE0.md).
+     */
+    public static final boolean FRAME_PACING_DEBUG = Boolean.getBoolean("kora.framepacing.debug");
+
     private KoraFlags() {
     }
 }

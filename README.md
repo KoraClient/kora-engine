@@ -345,5 +345,11 @@ The commits after the import hold every change; in short:
   (`ChunkTracker.onChunkStatusAdded`, `onChunkStatusRemoved`), a reload and a change of world (`SimpleWorldRenderer.reload`,
   `setWorld`). Kora keeps values read from the world with it (a block entity's light, a chest's other half): they hold
   while it doesn't move.
+- **The render-ahead limit's waits timed for Frame pacing** (docs/framepacing/PHASE0.md): with
+  `-Dkora.framepacing.debug=true` (`util/KoraFlags.FRAME_PACING_DEBUG`), `render/frame/RenderAheadManager` times each
+  `glClientWaitSync` on the frame four back and keeps their count, total and longest for Kora's log of each second
+  (`framepacing/FramePacingDebug`). Without the flag the wait is upstream's. Upstream's NVIDIA workaround
+  (`compatibility/workarounds/nvidia/NvidiaWorkarounds`, the command line rewritten so the driver's Minecraft profile
+  doesn't apply) is here as upstream has it: logged by `Workarounds.init` and never installed, here or there.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

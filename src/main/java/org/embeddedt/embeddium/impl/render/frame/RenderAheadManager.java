@@ -7,11 +7,29 @@ import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 
 public class RenderAheadManager {
+    /**
+     * Kora ({@code -Dkora.framepacing.debug=true}, KoraFlags): the waits on the render-ahead fence since Kora's log last
+     * read them, their total and their longest time. Render thread only.
+     */
+    public static long debugWaits;
+    public static long debugWaitNanos;
+    public static long debugLongestNanos;
+
     private final LongArrayFIFOQueue fences = new LongArrayFIFOQueue();
 
     public void startFrame(int renderAheadLimit) {
         while (this.fences.size() > renderAheadLimit) {
             var fence = this.fences.dequeueLong();
+            if (org.embeddedt.embeddium.impl.util.KoraFlags.FRAME_PACING_DEBUG) {
+                long start = System.nanoTime();
+                LWJGL.glClientWaitSync(fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, Long.MAX_VALUE);
+                long took = System.nanoTime() - start;
+                debugWaits++;
+                debugWaitNanos += took;
+                debugLongestNanos = Math.max(debugLongestNanos, took);
+                LWJGL.glDeleteSync(fence);
+                continue;
+            }
             // We do a ClientWaitSync here instead of a WaitSync to not allow the CPU to get too far ahead of the GPU.
             // This is also needed to make sure that our persistently-mapped staging buffers function correctly, rather
             // than being overwritten by data meant for future frames before the current one has finished rendering on
