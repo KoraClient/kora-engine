@@ -64,9 +64,11 @@ tasks.processResources {
         "mod_display_name" to "Celeritas (Kora's engine)",
         "mod_version" to project.version.toString(),
         "mod_description" to "Kora's world renderer: Celeritas, an open-source client performance mod, for Minecraft 1.21.11",
-        "homepage_url" to "https://git.taumc.org/embeddedt/celeritas",
-        "sources_url" to "https://git.taumc.org/embeddedt/celeritas",
-        "issue_tracker_url" to "https://git.taumc.org/embeddedt/celeritas/issues",
+        // This build's own published source (README.md, "License"), and its issues: problems with this module go to
+        // Kora, not to Celeritas's developers. The README there credits and links upstream.
+        "homepage_url" to "https://github.com/KoraClient/kora-engine",
+        "sources_url" to "https://github.com/KoraClient/kora-engine",
+        "issue_tracker_url" to "https://github.com/KoraClient/kora-engine/issues",
         "license" to "LGPL-3.0",
         "fabricloader" to loaderVersion,
         "minecraft" to minecraftVersion,

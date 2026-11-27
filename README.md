@@ -8,7 +8,8 @@ developers don't support third-party builds: report problems with this module to
   [26f000239](https://git.taumc.org/embeddedt/celeritas/commit/26f000239eb8ddf7ee191f0ddf369147e3c92ef6) (2026-11-13),
   resolved for 1.21.11 on Fabric.
 - **Built** as its own jar (`gradlew :engine:build`), which Kora's jar nests with Fabric's jar-in-jar, so the engine
-  stays a separate LGPL library that can be swapped.
+  stays a separate LGPL library that can be swapped. It also builds alone, from its published source (below,
+  "Building").
 
 ## License
 
@@ -24,10 +25,24 @@ the files or in `src/main/resources/licenses/`):
 Kora's own code outside this module talks to the engine only through its API; it is not part of this library.
 
 The jar carries the license texts (`COPYING`, `COPYING.LESSER`, and `licenses/` with bitraster's Apache-2.0 text,
-`bitraster-apache-2.0.txt`), as upstream's jar does. **Before a build goes to players** (CLAUDE.md decision 10, the
-owner's step): this module's source, as built, must be offered with it, so `engine/` with its history gets published
-and the jar's `sources_url` (`fabric.mod.json`, from `build.gradle.kts`, now upstream's) points at it; players must
-also be able to swap the engine's jar for one built from modified source, which the nested jar allows.
+`bitraster-apache-2.0.txt`), as upstream's jar does. **Its source, as built, goes with every build** (CLAUDE.md
+decision 10): `engine/` with its history is published at https://github.com/KoraClient/kora-engine, which the jar's
+`fabric.mod.json` gives as its homepage, sources and issue tracker, and the `engine/` a build was made from is pushed
+there before the build goes to anyone. Players can swap the engine's jar for one built from modified source, which the
+nested jar allows.
+
+## Building
+
+The module builds two ways, into the same jar:
+- **In the Kora repository**, as a module of Kora's build: `gradlew :engine:build` (Kora's own build makes it too, and
+  nests it).
+- **On its own**, from its published source, https://github.com/KoraClient/kora-engine: `gradlew build`
+  (`gradlew.bat build` on Windows) with a JDK 25 installed, which Loom needs Gradle to run on (the bytecode is Java
+  21's). The jar is `build/libs/kora-engine-<version>.jar`.
+
+`settings.gradle.kts`, `gradle.properties` (the versions of Minecraft, Fabric Loader, Fabric API and Loom) and the
+Gradle wrapper are there for the second way. In the Kora repository the root build includes `engine/` itself, and its
+settings check that these versions and this wrapper are the same as its own.
 
 ## How the module came from upstream
 
