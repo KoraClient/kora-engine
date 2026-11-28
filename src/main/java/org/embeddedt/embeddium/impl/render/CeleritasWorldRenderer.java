@@ -374,7 +374,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             }
 
             if (EntityOcclusion.isHidden(stamped, minX, minY, minZ, maxX, maxY, maxZ)) {
-                if (EntityOcclusion.DEBUG) {
+                // KORA: counted for the debug log, and for the performance overlay while it shows the count
+                if (EntityOcclusion.DEBUG || EntityOcclusion.counting) {
                     EntityOcclusion.countHidden++;
                 }
                 return false;

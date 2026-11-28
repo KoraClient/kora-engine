@@ -265,6 +265,10 @@ public final class EntityOcclusion {
     // without a record (no culling for it: glowing, a name shown, a display entity), outside every visible section,
     // recorded (and of those hidden, and untested: RETEST), too large to record. Render thread only.
     public static long countEarly, countOutside, countRecorded, countHidden, countTooLarge;
+
+    // KORA: the performance overlay counts the entities hidden while it shows them (Kora's EngineBridge.countHidden): one
+    // static read where an entity is hidden, nothing else, while it doesn't.
+    public static boolean counting;
     private static long countUntested, countFrames, countLogged;
 
     /** The frame's extraction is done (DEBUG): the counters logged once a second, as averages a frame. */
