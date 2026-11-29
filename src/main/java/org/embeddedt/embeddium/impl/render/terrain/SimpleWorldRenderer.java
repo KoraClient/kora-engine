@@ -587,6 +587,13 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     }
 
     public String getChunksDebugString() {
+        // Kora: without a world there's no renderer (unloadWorld). Vanilla's getSectionStatistics answers null then, and
+        // F3 leaves its chunk line out (DebugEntryChunkRenderStats). F3 can still be drawn once the world is gone (leaving
+        // a server with it open), and reading the renderer there crashed the game (docs/launch-1.21.11.md 10).
+        if (this.renderSectionManager == null) {
+            return null;
+        }
+
         // C: visible/total D: distance
         return String.format("C: %d/%d D: %d %s", this.renderSectionManager.getVisibleChunkCount(),
                 this.renderSectionManager.getTotalSections(), this.renderDistance,
