@@ -183,6 +183,9 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
         // Kora: a new frame for the terrain groups (GPU occlusion culling's recorded commands are this frame's only).
         this.terrainFrame++;
+        if (org.embeddedt.embeddium.impl.render.chunk.ChangeTimes.ENABLED) {
+            org.embeddedt.embeddium.impl.render.chunk.ChangeTimes.frame();
+        }
 
         // When a shadow pass preceded this one, it joined the previous frame's searches, applied the chunk events
         // and submitted this frame's searches; joining again here would stall on those, and chunk events must

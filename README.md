@@ -366,5 +366,12 @@ The commits after the import hold every change; in short:
   (`framepacing/FramePacingDebug`). Without the flag the wait is upstream's. Upstream's NVIDIA workaround
   (`compatibility/workarounds/nvidia/NvidiaWorkarounds`, the command line rewritten so the driver's Minecraft profile
   doesn't apply) is here as upstream has it: logged by `Workarounds.init` and never installed, here or there.
+- **How late a block change shows, for the bench** (the World Changes prompt's 1.4, docs/blocks/PHASE0.md): with
+  `-Dkbench.changeTimes=true` only, new `render/chunk/ChangeTimes` keeps, for each section, its oldest change not drawn
+  yet (`RenderSection.changeNanos`, `changeFrame`, from `RenderSectionManager.scheduleSectionForRebuild`), stamps each
+  meshing task when it copies the world (`ChunkBuilderMeshingTask`, into `ChunkTaskOutput.createdNanos`), counts the
+  frames as `SimpleWorldRenderer.setupTerrain` begins, and at each upload (`processChunkBuildResults`) counts a change
+  as shown when the uploaded rebuild's task copied the world after it: in frames and milliseconds. The bench recorder
+  reads it through reflection. Without the flag every hook is one static check and nothing is stamped.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

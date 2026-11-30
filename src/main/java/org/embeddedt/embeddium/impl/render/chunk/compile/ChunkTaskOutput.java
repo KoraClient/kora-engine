@@ -5,6 +5,8 @@ import org.embeddedt.embeddium.impl.render.chunk.RenderSection;
 public abstract class ChunkTaskOutput {
     public final RenderSection render;
     public final int buildTime;
+    // Kora: when the task that made this copied the world (ChangeTimes, only with -Dkbench.changeTimes=true; 0 otherwise)
+    public long createdNanos;
 
     protected ChunkTaskOutput(RenderSection render, int buildTime) {
         this.render = render;

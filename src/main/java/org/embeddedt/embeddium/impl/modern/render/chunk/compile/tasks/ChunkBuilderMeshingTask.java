@@ -54,6 +54,8 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
     private final int buildTime;
     private final Vector3d camera;
     private final boolean rasterOcclusion;
+    // Kora: when this task copied the world, on the render thread (ChangeTimes)
+    private final long createdNanos = org.embeddedt.embeddium.impl.render.chunk.ChangeTimes.ENABLED ? System.nanoTime() : 0L;
 
 
     public ChunkBuilderMeshingTask(RenderSection render, ChunkRenderContext renderContext, int time, Vector3d camera,
@@ -207,7 +209,9 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
 
         postSectionDataBuiltEvent(renderData);
 
-        return new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
+        ChunkBuildOutput output = new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
+        output.createdNanos = this.createdNanos;
+        return output;
     }
 
     private static void postSectionDataBuiltEvent(MinecraftBuiltRenderSectionData<TextureAtlasSprite, BlockEntity> renderData) {

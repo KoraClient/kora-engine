@@ -99,6 +99,12 @@ public class RenderSection extends AbstractSection {
     private int lastBuiltFrame = -1;
     private int lastSubmittedFrame = -1;
 
+    // Kora: the oldest change to this section not drawn yet and the frame that could first draw it (ChangeTimes, only
+    // with -Dkbench.changeTimes=true)
+    public long changeNanos;
+    public int changeFrame;
+    public boolean changeNear;
+
     // Lifetime state
     private boolean disposed;
 

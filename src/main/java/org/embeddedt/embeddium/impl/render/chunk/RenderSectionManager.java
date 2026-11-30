@@ -943,6 +943,9 @@ public abstract class RenderSectionManager {
             boolean latest = result.buildTime >= result.render.getLastSubmittedFrame();
 
             if (result instanceof ChunkBuildOutput buildResult) {
+                if (ChangeTimes.ENABLED) {
+                    ChangeTimes.built(result.render, result.createdNanos);
+                }
                 boolean changed = this.updateSectionInfo(result.render, buildResult.info);
 
                 if (changed) {
@@ -1153,7 +1156,11 @@ public abstract class RenderSectionManager {
                     section.lastCameraZ = this.cameraPosition.z;
                 }
             } else {
-                var result = new ChunkJobResult.Success<>(new ChunkBuildOutput(section, RenderSection.EMPTY_DATA, Reference2ReferenceMaps.emptyMap(), frame), -1);
+                var empty = new ChunkBuildOutput(section, RenderSection.EMPTY_DATA, Reference2ReferenceMaps.emptyMap(), frame);
+                if (ChangeTimes.ENABLED) {
+                    empty.createdNanos = System.nanoTime();
+                }
+                var result = new ChunkJobResult.Success<>(empty, -1);
                 this.buildResults.add(result);
 
                 section.setBuildCancellationToken(null);
@@ -1273,6 +1280,13 @@ public abstract class RenderSectionManager {
         RenderSection section = this.sectionByPosition.get(PositionUtil.packSection(x, y, z));
 
         if (section != null) {
+            if (ChangeTimes.ENABLED) {
+                // near: within two sections of the camera's, decision 46's "sections around the player"
+                var camera = this.cameraBlockPosition;
+                boolean near = camera != null && Math.max(Math.abs(x - (camera.x() >> 4)),
+                        Math.max(Math.abs(y - (camera.y() >> 4)), Math.abs(z - (camera.z() >> 4)))) <= 2;
+                ChangeTimes.changed(section, this.isSectionVisible(x, y, z), near);
+            }
             this.invalidateCachedSectionData(section);
 
             ChunkUpdateType pendingUpdate;
