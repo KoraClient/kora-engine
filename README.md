@@ -373,5 +373,20 @@ The commits after the import hold every change; in short:
   frames as `SimpleWorldRenderer.setupTerrain` begins, and at each upload (`processChunkBuildResults`) counts a change
   as shown when the uploaded rebuild's task copied the world after it: in frames and milliseconds. The bench recorder
   reads it through reflection. Without the flag every hook is one static check and nothing is stamped.
+- **Near changes first** (the World Changes prompt's 1.4, decision 46; docs/blocks/PHASE1.md): a change in a section
+  within two sections of the camera's (`RenderSectionManager.NEAR_SECTIONS`, the change timer's "near") goes to a set
+  of its own in `scheduleSectionForRebuild`, even when its rebuild was already pending, and `updateChunks` submits it
+  before anything else (`submitNearRebuilds`): outside the frame's scheduling budget, at
+  `ChunkBuilder.NEAR_PRIORITY` plus its squared distance (ahead of every deferred job, behind the important ones the
+  render thread waits on), never awaited; a build of the section not started yet is cancelled, one already running
+  finishes and shows what it holds until the newer result replaces it. Upstream it went into the current rebuild lists
+  only while no search was due and fewer sections waited than the budget, and otherwise waited for the next search to
+  list it: a frame or more later. `-Dkora.engine.nearFirst=false` gives upstream's way.
+- **A section keeps its newest result** (docs/blocks/PHASE1.md 3.3): every submission is numbered on the render thread
+  (`ChunkBuilderTask.submitted`, carried by its output; `RenderSection.lastSubmission` and `lastBuiltSubmission`), and
+  `filterChunkBuildResults` and the "latest" test compare those numbers. Upstream compared `buildTime`, the last
+  search's frame, which two builds of a section share when no search ran between them: of two such results finishing
+  in one frame it kept the older, and it uploaded an older one finishing after the newer, so the section showed the
+  older state until its next change.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

@@ -211,6 +211,7 @@ public class ChunkBuilderMeshingTask extends ChunkBuilderTask<ChunkBuildOutput> 
 
         ChunkBuildOutput output = new ChunkBuildOutput(this.render, renderData, meshes, this.buildTime);
         output.createdNanos = this.createdNanos;
+        output.submitted = this.submitted;
         return output;
     }
 

@@ -11,6 +11,7 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildContext;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkBuildOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkTaskOutput;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkBuilder;
+import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJob;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobMetricsTracker;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobResult;
 import org.embeddedt.embeddium.impl.render.chunk.compile.executor.ChunkJobCollector;
@@ -140,6 +141,28 @@ public abstract class RenderSectionManager {
     private final Object2ObjectOpenHashMap<TerrainRenderPass, TimerQueryManager> renderPassDrawTimers = new Object2ObjectOpenHashMap<>();
 
     protected final ReferenceSet<RenderSection> sectionsRequestingUpdate = new ReferenceOpenHashSet<>();
+
+    /**
+     * Kora: near changes first (the World Changes prompt's 1.4, decision 46: near the player, a block change shows by
+     * the next frame; docs/blocks/PHASE1.md). A change in a section within {@link #NEAR_SECTIONS} sections of the
+     * camera's is submitted to the builders by the next {@link #updateChunks}, ahead of every deferred job, whatever the
+     * search's state and the frame's scheduling budget; its upload is the next frame's, as every build's. Upstream it
+     * waited for the next search whenever one was due (the camera had moved, or a rebuild had changed the graph) or the
+     * builders held their budget: a frame or more later. {@code -Dkora.engine.nearFirst=false}: upstream's way.
+     */
+    private static final boolean NEAR_FIRST = !"false".equals(System.getProperty("kora.engine.nearFirst"));
+
+    /** Kora: how far from the camera's section a change counts as near, in sections each way (the change timer's too). */
+    public static final int NEAR_SECTIONS = 2;
+
+    /** Kora: the near changes since the last {@link #updateChunks}, submitted there (NEAR_FIRST). */
+    private final ReferenceSet<RenderSection> nearRebuilds = new ReferenceOpenHashSet<>();
+
+    /**
+     * Kora: the submissions so far (ChunkBuilderTask.submitted), counted on the render thread: a section keeps the result
+     * of its newest one ({@link #filterChunkBuildResults}).
+     */
+    private long submissions;
 
     protected final ChunkJobMetricsTracker jobMetricsTracker = new ChunkJobMetricsTracker();
 
@@ -868,6 +891,10 @@ public abstract class RenderSectionManager {
 
         this.promoteInterimRebuildList();
 
+        if (!this.nearRebuilds.isEmpty()) {
+            this.submitNearRebuilds();
+        }
+
         if (!rebuildListHasUpdates()) {
             if (CONTINUOUSLY_REMESH_WORLD && !this.getCurrentRenderListManager().getRebuildLists().hasAdditionalUpdates()) {
                 this.scheduleRebuildAll();
@@ -939,8 +966,9 @@ public abstract class RenderSectionManager {
         for (var holder : filtered) {
             var result = holder.output();
 
-            // whether this result belongs to the most recently submitted build
-            boolean latest = result.buildTime >= result.render.getLastSubmittedFrame();
+            // whether this result belongs to the most recently submitted build (Kora: by submission, which never ties;
+            // two builds submitted between two searches share a buildTime)
+            boolean latest = result.submitted >= result.render.getLastSubmission();
 
             if (result instanceof ChunkBuildOutput buildResult) {
                 if (ChangeTimes.ENABLED) {
@@ -966,6 +994,7 @@ public abstract class RenderSectionManager {
             }
 
             result.render.setLastBuiltFrame(result.buildTime);
+            result.render.setLastBuiltSubmission(result.submitted);
             this.sectionMetricsTracker.updateSectionBuildDuration(result.render, holder.executionTimeNanos());
         }
     }
@@ -1058,16 +1087,19 @@ public abstract class RenderSectionManager {
     private static List<ChunkJobResult.Success<? extends ChunkTaskOutput>> filterChunkBuildResults(ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> outputs) {
         var map = new Reference2ReferenceLinkedOpenHashMap<RenderSection, ChunkJobResult.Success<? extends ChunkTaskOutput>>();
 
+        // Kora: by submission rather than buildTime (the last search's frame), which two builds of one section share when
+        // no search ran between them: an older build finishing alongside a newer one, or after it, was kept over it and
+        // left the section showing the older state until its next change.
         for (var holder : outputs) {
             var output = holder.output();
-            if (output.render.isDisposed() || output.render.getLastBuiltFrame() > output.buildTime) {
+            if (output.render.isDisposed() || output.submitted < output.render.getLastBuiltSubmission()) {
                 continue;
             }
 
             var render = output.render;
             var previousHolder = map.get(render);
 
-            if (previousHolder == null || previousHolder.output().buildTime < output.buildTime) {
+            if (previousHolder == null || previousHolder.output().submitted < output.submitted) {
                 map.put(render, holder);
             }
         }
@@ -1137,7 +1169,11 @@ public abstract class RenderSectionManager {
                 continue;
             }
 
+            long submitted = ++this.submissions;
+
             if (task != null) {
+                task.submitted = submitted;
+
                 // Prioritize by distance so sections that only became reachable (and thus schedulable) after their
                 // neighbors were built still run ahead of farther sections that were queued in earlier frames.
                 long priority = (long) section.getSquaredDistanceFromBlockCenter(cameraX, cameraY, cameraZ);
@@ -1160,6 +1196,7 @@ public abstract class RenderSectionManager {
                 if (ChangeTimes.ENABLED) {
                     empty.createdNanos = System.nanoTime();
                 }
+                empty.submitted = submitted;
                 var result = new ChunkJobResult.Success<>(empty, -1);
                 this.buildResults.add(result);
 
@@ -1167,8 +1204,80 @@ public abstract class RenderSectionManager {
             }
 
             section.setLastSubmittedFrame(frame);
+            section.setLastSubmission(submitted);
             section.setPendingUpdate(null);
         }
+    }
+
+    /**
+     * Kora: submits the near changes' rebuilds (NEAR_FIRST), as {@link #submitRebuildTasks} submits a REBUILD, but outside
+     * the frame's budget and ahead of every deferred job ({@link ChunkBuilder#NEAR_PRIORITY}). A build of the section
+     * that hasn't started is cancelled; one already running finishes and shows the changes it holds, until this
+     * submission's result replaces it (a section keeps its newest result: {@link #filterChunkBuildResults}).
+     */
+    private void submitNearRebuilds() {
+        int frame = this.getCurrentRenderListManager().getLastUpdatedFrame();
+
+        int cameraX = (int) Math.floor(this.cameraPosition.x);
+        int cameraY = (int) Math.floor(this.cameraPosition.y);
+        int cameraZ = (int) Math.floor(this.cameraPosition.z);
+
+        // no budget, and never awaited: the frame doesn't wait for these
+        var collector = new ChunkJobCollector(Integer.MAX_VALUE, this.buildResults::add);
+
+        for (RenderSection section : this.nearRebuilds) {
+            // submitted already this frame, or no longer a rebuild (cleared, or raised to an important one)
+            if (section.isDisposed() || section.getPendingUpdate() != ChunkUpdateType.REBUILD) {
+                continue;
+            }
+
+            var previous = section.getBuildCancellationToken();
+
+            // a build not started yet is cancelled: this one holds everything it would. One already running finishes,
+            // showing the earlier changes sooner than this build would, and this one's result replaces it.
+            if (previous != null && !(previous instanceof ChunkJob job && job.isStarted())) {
+                previous.setCancelled();
+            }
+
+            var task = this.createRebuildTask(section, frame);
+            long submitted = ++this.submissions;
+
+            if (task != null) {
+                task.submitted = submitted;
+                long priority = ChunkBuilder.NEAR_PRIORITY + (long) section.getSquaredDistanceFromBlockCenter(cameraX, cameraY, cameraZ);
+                var job = this.builder.scheduleTask(task, false, priority, collector::onJobFinished);
+
+                section.setBuildCancellationToken(job);
+
+                // as submitRebuildTasks: no sort of the old geometry, and the build sorts for this camera
+                section.clearTranslucencySortStates();
+                section.lastCameraX = this.cameraPosition.x;
+                section.lastCameraY = this.cameraPosition.y;
+                section.lastCameraZ = this.cameraPosition.z;
+            } else {
+                var empty = new ChunkBuildOutput(section, RenderSection.EMPTY_DATA, Reference2ReferenceMaps.emptyMap(), frame);
+                if (ChangeTimes.ENABLED) {
+                    empty.createdNanos = System.nanoTime();
+                }
+                empty.submitted = submitted;
+                this.buildResults.add(new ChunkJobResult.Success<>(empty, -1));
+
+                section.setBuildCancellationToken(null);
+            }
+
+            section.setLastSubmittedFrame(frame);
+            section.setLastSubmission(submitted);
+            section.setPendingUpdate(null);
+        }
+
+        this.nearRebuilds.clear();
+    }
+
+    /** Kora: whether section (x, y, z) is within {@link #NEAR_SECTIONS} sections of the camera's, as of the last search. */
+    private boolean isNearCamera(int x, int y, int z) {
+        var camera = this.cameraBlockPosition;
+        return camera != null && Math.max(Math.abs(x - (camera.x() >> 4)),
+                Math.max(Math.abs(y - (camera.y() >> 4)), Math.abs(z - (camera.z() >> 4)))) <= NEAR_SECTIONS;
     }
 
     protected abstract @Nullable ChunkBuilderTask<ChunkBuildOutput> createRebuildTask(RenderSection render, int frame);
@@ -1232,6 +1341,7 @@ public abstract class RenderSectionManager {
         this.renderPassDrawTimers.clear();
 
         this.sectionsWithGlobalEntities.clear();
+        this.nearRebuilds.clear();
     }
 
     public int getTotalSections() {
@@ -1280,11 +1390,10 @@ public abstract class RenderSectionManager {
         RenderSection section = this.sectionByPosition.get(PositionUtil.packSection(x, y, z));
 
         if (section != null) {
+            // Kora: near, decision 46's "sections around the player" (NEAR_FIRST, and the change timer's groups)
+            boolean near = (NEAR_FIRST || ChangeTimes.ENABLED) && this.isNearCamera(x, y, z);
+
             if (ChangeTimes.ENABLED) {
-                // near: within two sections of the camera's, decision 46's "sections around the player"
-                var camera = this.cameraBlockPosition;
-                boolean near = camera != null && Math.max(Math.abs(x - (camera.x() >> 4)),
-                        Math.max(Math.abs(y - (camera.y() >> 4)), Math.abs(z - (camera.z() >> 4)))) <= 2;
                 ChangeTimes.changed(section, this.isSectionVisible(x, y, z), near);
             }
             this.invalidateCachedSectionData(section);
@@ -1297,7 +1406,15 @@ public abstract class RenderSectionManager {
                 pendingUpdate = ChunkUpdateType.REBUILD;
             }
 
-            if (section.requestUpdate(pendingUpdate)) {
+            boolean requested = section.requestUpdate(pendingUpdate);
+
+            // Kora: a near change goes to the next updateChunks, even one already pending (left for a search to find)
+            if (NEAR_FIRST && near && section.getPendingUpdate() == ChunkUpdateType.REBUILD) {
+                this.nearRebuilds.add(section);
+                return;
+            }
+
+            if (requested) {
                 // Check importance using the section's new update type, as it may not be exactly what we requested
                 important = section.getPendingUpdate().isImportant();
 

@@ -106,6 +106,13 @@ public class ChunkBuilder {
      */
     private static final int MIN_SORT_BUDGET = 4;
 
+    /**
+     * Kora: the priority of a near change's rebuild, plus its squared distance (RenderSectionManager's near changes
+     * first): ahead of every deferred job, whose priority is a squared distance and never negative, and behind the
+     * important ones the render thread waits on.
+     */
+    public static final long NEAR_PRIORITY = Long.MIN_VALUE / 2;
+
     private final ChunkJobQueue queue = new ChunkJobQueue();
 
     private final List<WorkerThread> threads = new ArrayList<>();

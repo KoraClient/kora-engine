@@ -99,6 +99,11 @@ public class RenderSection extends AbstractSection {
     private int lastBuiltFrame = -1;
     private int lastSubmittedFrame = -1;
 
+    // Kora: the newest submission for this section and the one whose result it shows (ChunkBuilderTask.submitted).
+    // Unlike the frames above, which are the last search's and can repeat between searches, these never tie.
+    private long lastSubmission;
+    private long lastBuiltSubmission;
+
     // Kora: the oldest change to this section not drawn yet and the frame that could first draw it (ChangeTimes, only
     // with -Dkbench.changeTimes=true)
     public long changeNanos;
@@ -289,5 +294,21 @@ public class RenderSection extends AbstractSection {
 
     public void setLastSubmittedFrame(int lastSubmittedFrame) {
         this.lastSubmittedFrame = lastSubmittedFrame;
+    }
+
+    public long getLastSubmission() {
+        return this.lastSubmission;
+    }
+
+    public void setLastSubmission(long lastSubmission) {
+        this.lastSubmission = lastSubmission;
+    }
+
+    public long getLastBuiltSubmission() {
+        return this.lastBuiltSubmission;
+    }
+
+    public void setLastBuiltSubmission(long lastBuiltSubmission) {
+        this.lastBuiltSubmission = lastBuiltSubmission;
     }
 }

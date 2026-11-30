@@ -15,6 +15,13 @@ import org.embeddedt.embeddium.impl.util.task.CancellationToken;
  */
 public abstract class ChunkBuilderTask<OUTPUT> {
     /**
+     * Kora: this submission's number among its section manager's submissions, set on the render thread before the task
+     * is scheduled and carried by its output, so a section keeps its newest result even when two of its builds share a
+     * search frame ({@code RenderSectionManager.filterChunkBuildResults}).
+     */
+    public long submitted;
+
+    /**
      * Executes the given build task asynchronously from the calling thread. The implementation should be careful not
      * to access or modify global mutable state.
      *

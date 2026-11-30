@@ -41,6 +41,8 @@ public class ChunkBuilderSortTask extends ChunkBuilderTask<ChunkSortOutput> {
                     newIndexBuffer
             ));
         }
-        return new ChunkSortOutput(render, this.frame, meshes);
+        var output = new ChunkSortOutput(render, this.frame, meshes);
+        output.submitted = this.submitted;
+        return output;
     }
 }
