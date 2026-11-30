@@ -371,8 +371,11 @@ The commits after the import hold every change; in short:
   yet (`RenderSection.changeNanos`, `changeFrame`, from `RenderSectionManager.scheduleSectionForRebuild`), stamps each
   meshing task when it copies the world (`ChunkBuilderMeshingTask`, into `ChunkTaskOutput.createdNanos`), counts the
   frames as `SimpleWorldRenderer.setupTerrain` begins, and at each upload (`processChunkBuildResults`) counts a change
-  as shown when the uploaded rebuild's task copied the world after it: in frames and milliseconds. The bench recorder
-  reads it through reflection. Without the flag every hook is one static check and nothing is stamped.
+  as shown when the uploaded rebuild's task copied the world after it: in frames and milliseconds. Since
+  docs/blocks/PHASE1.md 4.3 it also counts the builds and sorts submitted (`submitRebuildTasks`, `submitNearRebuilds`),
+  the builds cancelled, the results uploaded and their frames (`processChunkBuildResults`), the bytes uploaded and the
+  arenas reallocated with the bytes they copied (`gl/arena/GlBufferArena.tryUpload` and `ensureCapacity`). The bench
+  recorder reads it through reflection. Without the flag every hook is one static check and nothing is stamped.
 - **Near changes first** (the World Changes prompt's 1.4, decision 46; docs/blocks/PHASE1.md): a change in a section
   within two sections of the camera's (`RenderSectionManager.NEAR_SECTIONS`, the change timer's "near") goes to a set
   of its own in `scheduleSectionForRebuild`, even when its rebuild was already pending, and `updateChunks` submits it
@@ -381,7 +384,9 @@ The commits after the import hold every change; in short:
   render thread waits on), never awaited; a build of the section not started yet is cancelled, one already running
   finishes and shows what it holds until the newer result replaces it. Upstream it went into the current rebuild lists
   only while no search was due and fewer sections waited than the budget, and otherwise waited for the next search to
-  list it: a frame or more later. `-Dkora.engine.nearFirst=false` gives upstream's way.
+  list it: a frame or more later. `-Dkora.engine.nearFirst=false` gives upstream's way;
+  `-Dkora.engine.nearFirst.unseen=false` takes near sections the last search didn't find visible out of it (they wait
+  for a search that finds them, as upstream), for measuring.
 - **A section keeps its newest result** (docs/blocks/PHASE1.md 3.3): every submission is numbered on the render thread
   (`ChunkBuilderTask.submitted`, carried by its output; `RenderSection.lastSubmission` and `lastBuiltSubmission`), and
   `filterChunkBuildResults` and the "latest" test compare those numbers. Upstream compared `buildTime`, the last

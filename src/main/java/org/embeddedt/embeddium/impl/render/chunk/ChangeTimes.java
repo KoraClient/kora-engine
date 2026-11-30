@@ -31,8 +31,54 @@ public final class ChangeTimes {
     // the main view's frames, counted as each one sets up its terrain (SimpleWorldRenderer.setupTerrain, once a frame,
     // before it submits rebuilds and uploads the finished ones)
     private static int frame;
+    // what the builders and the uploads did during the capture (docs/blocks/PHASE1.md 4), all on the render thread
+    private static int nearSubmits;
+    private static int otherSubmits;
+    private static int sortSubmits;
+    private static int cancelled;
+    private static int results;
+    private static int uploadFrames;
+    private static int resultsMax;
+    private static long uploadBytes;
+    private static int compactions;
+    private static int growths;
+    private static long copyBytes;
 
     private ChangeTimes() {
+    }
+
+    /** A build or a sort was submitted: by near-first ([near]), or from the search's lists. */
+    public static void submitted(boolean near, boolean sort) {
+        if (!collecting) return;
+        if (near) nearSubmits++;
+        else if (sort) sortSubmits++;
+        else otherSubmits++;
+    }
+
+    /** Near-first cancelled a build of a section that hadn't started. */
+    public static void cancelled() {
+        if (collecting) cancelled++;
+    }
+
+    /** [n] results passed the filter and are uploaded in this frame. */
+    public static void uploaded(int n) {
+        if (!collecting || n == 0) return;
+        results += n;
+        uploadFrames++;
+        if (n > resultsMax) resultsMax = n;
+    }
+
+    /** [bytes] went into a geometry or index arena through the staging buffer. */
+    public static void uploadedBytes(long bytes) {
+        if (collecting) uploadBytes += bytes;
+    }
+
+    /** An arena was reallocated, at its own capacity (compacted) or larger ([grown]), copying its [bytes] of live data. */
+    public static void resized(boolean grown, long bytes) {
+        if (!collecting) return;
+        if (grown) growths++;
+        else compactions++;
+        copyBytes += bytes;
     }
 
     /** A frame sets up its terrain. */
@@ -83,14 +129,30 @@ public final class ChangeTimes {
         farCount = 0;
         dropped = 0;
         unseen = 0;
+        nearSubmits = 0;
+        otherSubmits = 0;
+        sortSubmits = 0;
+        cancelled = 0;
+        results = 0;
+        uploadFrames = 0;
+        resultsMax = 0;
+        uploadBytes = 0L;
+        compactions = 0;
+        growths = 0;
+        copyBytes = 0L;
         startNanos = System.nanoTime();
         collecting = true;
     }
 
     /**
      * A capture ends: "near,frames_p50,frames_p90,frames_max,ms_p50,ms_p90,ms_max,frames_0,frames_1,frames_2_3,frames_4_up,
-     * far,far_frames_p50,far_frames_p90,far_frames_max,unseen": the near changes' times (the four after them: how many
-     * showed 0, 1, 2 to 3 and 4 or more frames late), the far ones' in frames, and how many were unseen.
+     * far,far_frames_p50,far_frames_p90,far_frames_max,unseen,near_submits,other_submits,sort_submits,cancelled,results,
+     * upload_frames,results_max,upload_kb,compactions,growths,copy_kb": the near changes' times (the four after them: how
+     * many showed 0, 1, 2 to 3 and 4 or more frames late), the far ones' in frames, and how many were unseen; then the
+     * builds submitted by near-first, the other builds and the sorts submitted from the search's lists, the builds
+     * near-first cancelled before they started, the results uploaded, the frames that uploaded any and the most in one,
+     * the kilobytes uploaded, and the arenas reallocated at their own size (compacted) or grown, with the kilobytes those
+     * copied.
      */
     public static String finish() {
         collecting = false;
@@ -123,6 +185,9 @@ public final class ChangeTimes {
             Arrays.sort(far);
             out.append(String.format(Locale.ROOT, ",%d,%d,%d,%d", f, far[f / 2], far[Math.min(f - 1, (int) (f * 0.9))], far[f - 1]));
         }
-        return out.append(',').append(unseen).toString();
+        out.append(',').append(unseen);
+        out.append(String.format(Locale.ROOT, ",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", nearSubmits, otherSubmits, sortSubmits,
+                cancelled, results, uploadFrames, resultsMax, uploadBytes / 1024, compactions, growths, copyBytes / 1024));
+        return out.toString();
     }
 }

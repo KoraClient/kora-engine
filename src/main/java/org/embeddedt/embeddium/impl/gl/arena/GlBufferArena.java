@@ -5,6 +5,7 @@ import org.embeddedt.embeddium.impl.gl.buffer.GlBuffer;
 import org.embeddedt.embeddium.impl.gl.buffer.GlBufferUsage;
 import org.embeddedt.embeddium.impl.gl.buffer.GlMutableBuffer;
 import org.embeddedt.embeddium.impl.gl.device.CommandList;
+import org.embeddedt.embeddium.impl.render.chunk.ChangeTimes;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -333,6 +334,10 @@ public class GlBufferArena {
             return false;
         }
 
+        if (ChangeTimes.ENABLED) {
+            ChangeTimes.uploadedBytes(data.remaining());
+        }
+
         // Copy the data into our staging buffer, then copy it into the arena's buffer
         this.stagingBuffer.enqueueCopy(commandList, data, this.arenaBuffer, (long)dst.getOffset() * this.stride);
 
@@ -348,11 +353,18 @@ public class GlBufferArena {
     public void ensureCapacity(CommandList commandList, int elementCount) {
         long required = (long)this.used + elementCount;
 
+        // Kora: the bench's count of reallocations and what they copy (ChangeTimes, -Dkbench.changeTimes=true)
         if (required * 2 <= this.capacity) {
+            if (ChangeTimes.ENABLED) {
+                ChangeTimes.resized(false, (long) this.used * this.stride);
+            }
             this.resize(commandList, this.capacity);
             return;
         }
 
+        if (ChangeTimes.ENABLED) {
+            ChangeTimes.resized(true, (long) this.used * this.stride);
+        }
         this.resize(commandList, this.growthTargetFor(required));
     }
 

@@ -152,6 +152,13 @@ public abstract class RenderSectionManager {
      */
     private static final boolean NEAR_FIRST = !"false".equals(System.getProperty("kora.engine.nearFirst"));
 
+    /**
+     * Kora: whether near changes first takes sections the last search didn't find visible too (docs/blocks/PHASE1.md 0,
+     * decision 2: turning to a change made near the player shows it at once). {@code -Dkora.engine.nearFirst.unseen=false}
+     * leaves those to a search that finds them visible, as upstream (for measuring what they cost).
+     */
+    private static final boolean NEAR_UNSEEN = !"false".equals(System.getProperty("kora.engine.nearFirst.unseen"));
+
     /** Kora: how far from the camera's section a change counts as near, in sections each way (the change timer's too). */
     public static final int NEAR_SECTIONS = 2;
 
@@ -961,6 +968,10 @@ public abstract class RenderSectionManager {
     private void processChunkBuildResults(ArrayList<ChunkJobResult.Success<? extends ChunkTaskOutput>> results) {
         var filtered = filterChunkBuildResults(results);
 
+        if (ChangeTimes.ENABLED) {
+            ChangeTimes.uploaded(filtered.size());
+        }
+
         this.regions.uploadMeshes(RenderDevice.INSTANCE.createCommandList(), filtered, this::markGraphDirty);
 
         for (var holder : filtered) {
@@ -1171,6 +1182,10 @@ public abstract class RenderSectionManager {
 
             long submitted = ++this.submissions;
 
+            if (ChangeTimes.ENABLED) {
+                ChangeTimes.submitted(false, type.isSort());
+            }
+
             if (task != null) {
                 task.submitted = submitted;
 
@@ -1237,10 +1252,17 @@ public abstract class RenderSectionManager {
             // showing the earlier changes sooner than this build would, and this one's result replaces it.
             if (previous != null && !(previous instanceof ChunkJob job && job.isStarted())) {
                 previous.setCancelled();
+                if (ChangeTimes.ENABLED) {
+                    ChangeTimes.cancelled();
+                }
             }
 
             var task = this.createRebuildTask(section, frame);
             long submitted = ++this.submissions;
+
+            if (ChangeTimes.ENABLED) {
+                ChangeTimes.submitted(true, false);
+            }
 
             if (task != null) {
                 task.submitted = submitted;
@@ -1409,7 +1431,8 @@ public abstract class RenderSectionManager {
             boolean requested = section.requestUpdate(pendingUpdate);
 
             // Kora: a near change goes to the next updateChunks, even one already pending (left for a search to find)
-            if (NEAR_FIRST && near && section.getPendingUpdate() == ChunkUpdateType.REBUILD) {
+            if (NEAR_FIRST && near && section.getPendingUpdate() == ChunkUpdateType.REBUILD
+                    && (NEAR_UNSEEN || this.isSectionVisible(x, y, z))) {
                 this.nearRebuilds.add(section);
                 return;
             }
