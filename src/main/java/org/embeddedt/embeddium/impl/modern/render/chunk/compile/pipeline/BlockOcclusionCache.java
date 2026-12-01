@@ -22,12 +22,21 @@ public class BlockOcclusionCache {
     private final CachedOcclusionShapeTest cachedTest = new CachedOcclusionShapeTest();
     private final BlockPos.MutableBlockPos cpos = new BlockPos.MutableBlockPos();
 
-    private final boolean leavesRenderingAsSolid;
-
     public BlockOcclusionCache() {
         this.map = new Object2ByteLinkedOpenHashMap<>(2048, 0.5F);
         this.map.defaultReturnValue(UNCACHED_VALUE);
-        this.leavesRenderingAsSolid = !org.embeddedt.embeddium.impl.mixin.features.options.render_layers.ItemBlockRenderTypesAccessor.celeritas$areLeavesFancy();
+    }
+
+    /**
+     * Kora: whether leaves draw as solid blocks (Cutout Leaves off), read at each test rather than once when the cache is
+     * made. Vanilla sets the flag in {@code LevelRenderer.allChanged}, and a renderer the engine makes before the first
+     * {@code allChanged} of a launch (setLevel's own, which the renderer started once leaves to the renderer setWorld
+     * made: util/KoraFlags.RESTART_ONCE) read Java's default, false: its builders culled faces against leaves as Fast
+     * leaves do while the leaves still drew as cutout, so canopies were hollow and showed the sky through their holes
+     * until the next reload (docs/world-changes/STATUS.md, row 29).
+     */
+    private static boolean leavesRenderingAsSolid() {
+        return !org.embeddedt.embeddium.impl.mixin.features.options.render_layers.ItemBlockRenderTypesAccessor.celeritas$areLeavesFancy();
     }
 
     private static final Direction[] OPPOSITE_CACHE = new Direction[Direction.values().length];
@@ -66,7 +75,7 @@ public class BlockOcclusionCache {
             selfShape = selfState.getFaceOcclusionShape( facing);
 
             if (adjShape == Shapes.block() && selfShape == Shapes.block()) return false;
-        } else if (this.leavesRenderingAsSolid && adjState.getBlock() instanceof LeavesBlock) {
+        } else if (leavesRenderingAsSolid() && adjState.getBlock() instanceof LeavesBlock) {
             // Allow leaves to cull like a regular solid block when in fast mode, despite not being marked as occluding
             // We use the collision shape as a way of "guessing" what the block's visual shape is, since the occlusion
             // shape might be set to empty by vanilla/mods

@@ -399,6 +399,12 @@ The commits after the import hold every change; in short:
   a second renderer at once (ten more builder threads started and stopped, every buffer made again). That
   `allChanged` doesn't reload when `setWorld` has just made the world's renderer; any later one does.
   `-Dkora.engine.restartOnce=false` gives upstream's way.
+- **Fast leaves' face culling read at each test** (the World Changes prompt's close, docs/world-changes/STATUS.md row
+  29; `BlockOcclusionCache`): upstream read vanilla's Cutout Leaves flag (`ItemBlockRenderTypes.cutoutLeaves`) once, as
+  each builder's cache was made. Vanilla sets it in `allChanged`, so the renderer started once per world change, made
+  before a launch's first `allChanged`, read Java's default (false): its builders culled faces against leaves as Fast
+  leaves do while the leaves drew as cutout, and canopies in the launch's first world were hollow until the next reload.
+  Upstream's second renderer had always been made after `allChanged`.
 - **The staging buffer kept for a world's stay** (docs/transitions/PHASE1.md 5; `SimpleWorldRenderer.keptStaging`,
   `RenderRegionManager.nextStaging`, `util/KoraFlags.KEEP_STAGING`): upstream made the uploads' 16 MB mapped staging
   buffer with every renderer and deleted it with it; the world renderer makes one at its world's first renderer and
