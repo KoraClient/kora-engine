@@ -28,12 +28,23 @@ public class RenderRegionManager {
 
     private final StagingBuffer stagingBuffer;
 
+    /**
+     * Kora: the staging buffer the next manager made uses instead of one of its own, set on the render thread around its
+     * making by the world renderer, which keeps one for its world's whole stay (SimpleWorldRenderer, KoraFlags.KEEP_STAGING).
+     */
+    public static StagingBuffer nextStaging;
+
+    // Kora: whether this manager made its staging buffer (and deletes it with itself).
+    private final boolean ownsStaging;
+
     private final RenderPassConfiguration<?> renderPassConfiguration;
 
     private final int commonVertexStride;
 
     public RenderRegionManager(CommandList commandList, RenderPassConfiguration<?> renderPassConfiguration) {
-        this.stagingBuffer = createStagingBuffer(commandList);
+        StagingBuffer kept = nextStaging;
+        this.stagingBuffer = kept != null ? kept : createStagingBuffer(commandList);
+        this.ownsStaging = kept == null;
         this.renderPassConfiguration = renderPassConfiguration;
         this.commonVertexStride = computeCommonVertexStride(renderPassConfiguration);
     }
@@ -220,7 +231,9 @@ public class RenderRegionManager {
         }
 
         this.regions.clear();
-        this.stagingBuffer.delete(commandList);
+        if (this.ownsStaging) {
+            this.stagingBuffer.delete(commandList);
+        }
     }
 
     public Collection<RenderRegion> getLoadedRegions() {
@@ -278,7 +291,7 @@ public class RenderRegionManager {
     }
 
 
-    private static StagingBuffer createStagingBuffer(CommandList commandList) {
+    public static StagingBuffer createStagingBuffer(CommandList commandList) {
         if (MappedStagingBuffer.isSupported(RenderDevice.INSTANCE)) {
             return new MappedStagingBuffer(commandList);
         }

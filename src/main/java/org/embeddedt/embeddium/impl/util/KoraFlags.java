@@ -27,6 +27,21 @@ public final class KoraFlags {
      */
     public static final boolean FRAME_PACING_DEBUG = Boolean.getBoolean("kora.framepacing.debug");
 
+    /**
+     * The renderer started once per world change: {@code setLevel} gives the engine its new world (a renderer made for it)
+     * and then calls {@code allChanged} itself, whose reload upstream answers with a second renderer at once, ten more
+     * builder threads and every buffer made again (LevelRendererMixin; the World Changes prompt's 1.5,
+     * docs/transitions/PHASE1.md). {@code -Dkora.engine.restartOnce=false} starts it twice, as upstream.
+     */
+    public static final boolean RESTART_ONCE = !"false".equals(System.getProperty("kora.engine.restartOnce"));
+
+    /**
+     * The uploads' staging buffer (16 MB of mapped client memory) kept for a world's whole stay, through renderer
+     * restarts and world changes, instead of made with every renderer and deleted with it (SimpleWorldRenderer; the World
+     * Changes prompt's 1.5, docs/transitions/PHASE1.md). {@code -Dkora.engine.keepStaging=false}: one per renderer.
+     */
+    public static final boolean KEEP_STAGING = !"false".equals(System.getProperty("kora.engine.keepStaging"));
+
     private KoraFlags() {
     }
 }

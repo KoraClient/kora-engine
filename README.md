@@ -393,5 +393,15 @@ The commits after the import hold every change; in short:
   search's frame, which two builds of a section share when no search ran between them: of two such results finishing
   in one frame it kept the older, and it uploaded an older one finishing after the newer, so the section showed the
   older state until its next change.
+- **The renderer started once per world change** (the World Changes prompt's 1.5, docs/transitions/PHASE1.md 2;
+  `LevelRendererMixin`, `SimpleWorldRenderer.getRendererStarts`, `util/KoraFlags.RESTART_ONCE`): `setLevel` gives the
+  engine its new world, which makes a renderer, and then calls `allChanged` itself, whose reload upstream answered with
+  a second renderer at once (ten more builder threads started and stopped, every buffer made again). That
+  `allChanged` doesn't reload when `setWorld` has just made the world's renderer; any later one does.
+  `-Dkora.engine.restartOnce=false` gives upstream's way.
+- **The staging buffer kept for a world's stay** (docs/transitions/PHASE1.md 5; `SimpleWorldRenderer.keptStaging`,
+  `RenderRegionManager.nextStaging`, `util/KoraFlags.KEEP_STAGING`): upstream made the uploads' 16 MB mapped staging
+  buffer with every renderer and deleted it with it; the world renderer makes one at its world's first renderer and
+  hands it to every renderer until the world goes (a disconnect). `-Dkora.engine.keepStaging=false` gives upstream's way.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

@@ -112,7 +112,8 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
         // If we have a world is already loaded, unload the renderer
         if (this.world != null) {
-            this.unloadWorld();
+            // Kora: a change to another world keeps the staging buffer for the next renderer; leaving the world doesn't
+            this.unloadWorld(world == null);
         }
 
         // If we're loading a new world, load the renderer
@@ -130,9 +131,21 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
     }
 
     protected void unloadWorld() {
+        this.unloadWorld(true);
+    }
+
+    protected void unloadWorld(boolean freeStaging) {
         if (this.renderSectionManager != null) {
             this.renderSectionManager.destroy();
             this.renderSectionManager = null;
+        }
+
+        // Kora: the kept staging buffer goes when no world follows (a disconnect)
+        if (freeStaging && this.keptStaging != null) {
+            try (CommandList commandList = RenderDevice.INSTANCE.createCommandList()) {
+                this.keptStaging.delete(commandList);
+            }
+            this.keptStaging = null;
         }
 
         this.world = null;
@@ -436,7 +449,23 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
     protected abstract SECTIONMANAGER createRenderSectionManager(CommandList commandList);
 
+    /** Kora: how many renderers were made, so a caller can tell whether setWorld made one (LevelRendererMixin). */
+    private int rendererStarts;
+
+    public int getRendererStarts() {
+        return this.rendererStarts;
+    }
+
+    /**
+     * Kora: the uploads' staging buffer, kept from the first renderer of a world's stay to its end and handed to every
+     * renderer made meanwhile (KoraFlags.KEEP_STAGING): it holds nothing of the world, and each one made and deleted
+     * left memory behind in the driver (docs/transitions/PHASE1.md).
+     */
+    private org.embeddedt.embeddium.impl.gl.arena.staging.StagingBuffer keptStaging;
+
     protected void initRenderer(CommandList commandList) {
+        this.rendererStarts++;
+
         if (this.renderSectionManager != null) {
             this.renderSectionManager.destroy();
             this.renderSectionManager = null;
@@ -444,7 +473,16 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
 
         this.renderDistance = getEffectiveRenderDistance();
 
-        this.renderSectionManager = this.createRenderSectionManager(commandList);
+        if (org.embeddedt.embeddium.impl.util.KoraFlags.KEEP_STAGING && this.keptStaging == null) {
+            this.keptStaging = org.embeddedt.embeddium.impl.render.chunk.region.RenderRegionManager.createStagingBuffer(commandList);
+        }
+
+        org.embeddedt.embeddium.impl.render.chunk.region.RenderRegionManager.nextStaging = this.keptStaging;
+        try {
+            this.renderSectionManager = this.createRenderSectionManager(commandList);
+        } finally {
+            org.embeddedt.embeddium.impl.render.chunk.region.RenderRegionManager.nextStaging = null;
+        }
 
         var tracker = ChunkTrackerHolder.get(this.world);
         ChunkTracker.forEachChunk(tracker.getReadyChunks(), this.renderSectionManager::onChunkAdded);

@@ -97,8 +97,21 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         return 0;
     }
 
+    /**
+     * Kora: set while {@code setLevel} runs after giving the engine a world it just made a renderer for, so the
+     * {@code allChanged} that setLevel calls itself doesn't make a second one (KoraFlags.RESTART_ONCE).
+     */
+    @Unique
+    private boolean celeritas$freshWorld;
+
     @Inject(method = "allChanged()V", at = @At("RETURN"))
     private void onReload(CallbackInfo ci) {
+        if (this.celeritas$freshWorld) {
+            // Kora: setLevel's own allChanged, right after setWorld made this world's renderer with the same options
+            this.celeritas$freshWorld = false;
+            return;
+        }
+
         RenderDevice.enterManagedCode();
 
         try {
@@ -113,10 +126,19 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
         RenderDevice.enterManagedCode();
 
         try {
+            int starts = this.celeritas$renderer.getRendererStarts();
             this.celeritas$renderer.setWorld(world);
+            this.celeritas$freshWorld = org.embeddedt.embeddium.impl.util.KoraFlags.RESTART_ONCE && world != null
+                    && this.celeritas$renderer.getRendererStarts() != starts;
         } finally {
             RenderDevice.exitManagedCode();
         }
+    }
+
+    /** Kora: whatever happened in setLevel, the next allChanged (a reload of options or resources) reloads. */
+    @Inject(method = "setLevel", at = @At("RETURN"))
+    private void celeritas$afterWorldChanged(ClientLevel world, CallbackInfo ci) {
+        this.celeritas$freshWorld = false;
     }
 
     @Inject(method = "needsUpdate", at = @At("RETURN"))
