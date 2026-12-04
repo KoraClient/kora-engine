@@ -14,6 +14,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.OcclusionStamped;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.SectionAnswerKept;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -355,7 +357,13 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             maxY += 2.0 * width;
         }
 
-        if (!this.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ)) {
+        // KORA: the section test's answer kept with the sections the box covers and the search it read (the Reuse prompt's
+        // culling work kept): the same answer, without the lattice reads
+        boolean inSections = KoraFlags.KEEP_SECTION_ANSWERS && entity instanceof SectionAnswerKept kept
+                ? this.isBoxVisible(kept, minX, minY, minZ, maxX, maxY, maxZ)
+                : this.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ);
+
+        if (!inSections) {
             if (EntityOcclusion.DEBUG) {
                 EntityOcclusion.countOutside++;
             }

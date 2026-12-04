@@ -42,6 +42,19 @@ public final class KoraFlags {
      */
     public static final boolean KEEP_STAGING = !"false".equals(System.getProperty("kora.engine.keepStaging"));
 
+    /**
+     * An entity's answer from the section test kept with the sections its box covers and the published search it read
+     * (SimpleWorldRenderer#isBoxVisible; the Reuse prompt's culling work kept, docs/reuse/PHASE1.md).
+     * {@code -Dkora.engine.keptSections=false}: asked every frame, as upstream.
+     */
+    public static final boolean KEEP_SECTION_ANSWERS = !"false".equals(System.getProperty("kora.engine.keptSections"));
+
+    /**
+     * Kora's reuse compare ({@code -Dkora.reuse.compare=true}, decision 50): every kept section answer used is asked
+     * again and a difference logged (SimpleWorldRenderer#isBoxVisible). For the checks only.
+     */
+    public static final boolean REUSE_COMPARE = Boolean.getBoolean("kora.reuse.compare");
+
     private KoraFlags() {
     }
 }

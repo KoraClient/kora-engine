@@ -5,10 +5,12 @@ import org.embeddedt.embeddium.impl.gl.device.CommandList;
 import org.embeddedt.embeddium.impl.gl.device.RenderDevice;
 import org.embeddedt.embeddium.impl.render.chunk.ChunkRenderMatrices;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.SectionAnswerKept;
 import org.embeddedt.embeddium.impl.render.chunk.RenderPassConfiguration;
 import org.embeddedt.embeddium.impl.render.chunk.RenderSectionManager;
 import org.embeddedt.embeddium.impl.render.chunk.data.MinecraftBuiltRenderSectionData;
 import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderList;
+import org.embeddedt.embeddium.impl.render.chunk.lists.RenderListManager;
 import org.embeddedt.embeddium.impl.render.chunk.lists.SortedRenderLists;
 import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTracker;
 import org.embeddedt.embeddium.impl.render.chunk.map.ChunkTrackerHolder;
@@ -614,6 +616,75 @@ public abstract class SimpleWorldRenderer<WORLD, SECTIONMANAGER extends RenderSe
         int maxY = PositionUtil.posToSectionCoord(y2 + 0.5D);
         int maxZ = PositionUtil.posToSectionCoord(z2 + 0.5D);
 
+        return this.isSectionRangeVisible(minX, minY, minZ, maxX, maxY, maxZ);
+    }
+
+    /**
+     * KORA: {@link #isBoxVisible(double, double, double, double, double, double)} for an entity, its answer kept with the
+     * sections the box covers and the published search it read (the Reuse prompt's culling work kept,
+     * docs/reuse/PHASE1.md). The answer is a function of those alone: a published snapshot is never written while it's
+     * published, and every publish counts ({@link RenderListManager#visibilityGeneration}). An entity standing still
+     * under a camera that holds asks for the same sections of the same search every frame, and gets the answer it got.
+     * {@code -Dkora.engine.keptSections=false}: asked every frame, as upstream.
+     */
+    public boolean isBoxVisible(SectionAnswerKept owner, double x1, double y1, double z1, double x2, double y2, double z2) {
+        if (y2 < getMinimumBuildHeight() + 0.5D || y1 > getMaximumBuildHeight() - 0.5D) {
+            return true;
+        }
+
+        double entityVolume = (x2 - x1) * (y2 - y1) * (z2 - z1);
+        if (entityVolume > MAX_ENTITY_CHECK_VOLUME) {
+            return true;
+        }
+
+        int minX = PositionUtil.posToSectionCoord(x1 - 0.5D);
+        int minY = PositionUtil.posToSectionCoord(y1 - 0.5D);
+        int minZ = PositionUtil.posToSectionCoord(z1 - 0.5D);
+
+        int maxX = PositionUtil.posToSectionCoord(x2 + 0.5D);
+        int maxY = PositionUtil.posToSectionCoord(y2 + 0.5D);
+        int maxZ = PositionUtil.posToSectionCoord(z2 + 0.5D);
+
+        int generation = RenderListManager.visibilityGeneration();
+        int kept = owner.kora$sectionAnswer(generation, minX, minY, minZ, maxX, maxY, maxZ);
+
+        if (kept >= 0) {
+            if (KoraFlags.REUSE_COMPARE) {
+                compareKeptAnswer(owner, kept != 0, this.isSectionRangeVisible(minX, minY, minZ, maxX, maxY, maxZ));
+            }
+
+            return kept != 0;
+        }
+
+        boolean visible = this.isSectionRangeVisible(minX, minY, minZ, maxX, maxY, maxZ);
+        owner.kora$keepSectionAnswer(generation, minX, minY, minZ, maxX, maxY, maxZ, visible);
+        return visible;
+    }
+
+    // KORA: the reuse compare's side for the kept section answers (decision 50; -Dkora.reuse.compare=true): every kept
+    // answer used is asked again, and a difference logged (the first 50 in full), with a line a second. Render thread only.
+    private static long keptAnswers, keptDifferences, keptLogged;
+
+    private static void compareKeptAnswer(SectionAnswerKept owner, boolean kept, boolean fresh) {
+        keptAnswers++;
+
+        if (kept != fresh) {
+            keptDifferences++;
+
+            if (keptDifferences <= 50) {
+                EntityOcclusion.DEBUG_LOG.warn("Kora reuse compare: kept section answer for {}: kept {}, fresh {}", owner, kept, fresh);
+            }
+        }
+
+        long now = System.nanoTime();
+
+        if (now - keptLogged >= 1_000_000_000L) {
+            keptLogged = now;
+            EntityOcclusion.DEBUG_LOG.info("Kora reuse compare: section answers {} kept, {} differences", keptAnswers, keptDifferences);
+        }
+    }
+
+    private boolean isSectionRangeVisible(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 for (int y = minY; y <= maxY; y++) {

@@ -64,6 +64,20 @@ public class RenderListManager {
         return this.lastUpdatedFrame;
     }
 
+    // KORA: a count of the visibility every manager has published (its snapshot and frame), which an entity's kept
+    // section answer was read from (SimpleWorldRenderer#isBoxVisible). Render thread only; never zero, which no kept
+    // answer is read from.
+    private static int visibilityGeneration = 1;
+
+    /** KORA: the count of published visibility (a new search's, a new manager's): an answer read at another is stale. */
+    public static int visibilityGeneration() {
+        return visibilityGeneration;
+    }
+
+    private static void visibilityChanged() {
+        visibilityGeneration = visibilityGeneration == Integer.MAX_VALUE ? 1 : visibilityGeneration + 1;
+    }
+
     private int pendingLastUpdatedFrame;
 
     @NotNull
@@ -112,6 +126,8 @@ public class RenderListManager {
         this.sectionTicker = sectionTicker;
         this.renderLists = SortedRenderLists.empty();
         this.rebuildLists = ChunkRebuildLists.empty();
+        // KORA: a new manager answers from an empty snapshot
+        visibilityChanged();
     }
 
     /**
@@ -295,6 +311,8 @@ public class RenderListManager {
 
             this.currentOcclusionFuture = null;
             this.lastUpdatedFrame = this.pendingLastUpdatedFrame;
+            // KORA: what isSectionVisible answers changed with them
+            visibilityChanged();
 
             this.debugStatistics = null;
 
@@ -314,6 +332,9 @@ public class RenderListManager {
     }
 
     public void destroy() {
+        // KORA: answers read from this manager stand for nothing once it's gone
+        visibilityChanged();
+
         if (this.handedOff) {
             this.graph.joinHandedOff();
             this.handedOff = false;

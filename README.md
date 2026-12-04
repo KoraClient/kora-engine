@@ -354,6 +354,15 @@ The commits after the import hold every change; in short:
     search asked for by the above, and once a second the entities a frame by their way through
     `CeleritasWorldRenderer.isEntityVisible` and the untested candidates (`EntityOcclusion.countFrame`), to find which
     search's verdicts stand once the camera stands (`hidden`'s lost verdicts, docs/hud/PHASE4.md 3.5).
+  - An entity's answer from the section test kept (the Reuse prompt's culling work kept, docs/reuse/PHASE1.md): new
+    `render/chunk/occlusion/SectionAnswerKept`, implemented by `EntityOcclusionStampMixin` (the search the answer read and
+    the sections the box covered, six ints, an int and a boolean more per entity); `SimpleWorldRenderer.isBoxVisible`
+    gains an overload for it, its loop moved to `isSectionRangeVisible`; `RenderListManager` counts every visibility it
+    publishes (`visibilityGeneration`: a joined search, a new manager, one destroyed); `CeleritasWorldRenderer.isEntityVisible`
+    asks the overload. The answer is a function of the sections and the published snapshot alone, so it's the same
+    answer, and Kora's reuse compare checks it (`-Dkora.reuse.compare=true`, `KoraFlags.REUSE_COMPARE`: every kept answer
+    used is asked again, a difference logged). `-Dkora.engine.keptSections=false` (`util/KoraFlags.KEEP_SECTION_ANSWERS`):
+    asked every frame, as upstream.
 - **The world's change count** (the frame-time prompt's Block entities, Phase 4; docs/blockentities/PHASE4.md): new
   `render/chunk/WorldChanges`, a count bumped by every section marked dirty (`SimpleWorldRenderer.scheduleRebuildForChunk`,
   where vanilla's block and light changes land), every chunk's blocks or light arriving or leaving
