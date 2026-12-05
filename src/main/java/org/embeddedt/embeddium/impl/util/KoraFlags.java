@@ -50,6 +50,13 @@ public final class KoraFlags {
     public static final boolean KEEP_SECTION_ANSWERS = !"false".equals(System.getProperty("kora.engine.keptSections"));
 
     /**
+     * An entity's own inputs to the culling test (glowing, its name shown, its fire, its scale) kept on it until what they
+     * read changes (CullInputs; the Close prompt's culling test, docs/close/PHASE1.md 3).
+     * {@code -Dkora.engine.keptInputs=false}: asked every frame, as before.
+     */
+    public static final boolean KEEP_CULL_INPUTS = !"false".equals(System.getProperty("kora.engine.keptInputs"));
+
+    /**
      * Kora's reuse compare ({@code -Dkora.reuse.compare=true}, decision 50): every kept section answer used is asked
      * again and a difference logged (SimpleWorldRenderer#isBoxVisible). For the checks only.
      */

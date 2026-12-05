@@ -365,6 +365,23 @@ The commits after the import hold every change; in short:
     answer, and Kora's reuse compare checks it (`-Dkora.reuse.compare=true`, `KoraFlags.REUSE_COMPARE`: every kept answer
     used is asked again, a difference logged). `-Dkora.engine.keptSections=false` (`util/KoraFlags.KEEP_SECTION_ANSWERS`):
     asked every frame, as upstream.
+  - An entity's own inputs to the culling test kept (the Close prompt's culling test, docs/close/PHASE1.md 3): new
+    `render/chunk/occlusion/EntityCullData` (the stamp's, the kept answer's and the inputs' interfaces in one, so a test
+    asks one `instanceof` where it asked two), implemented by `EntityOcclusionStampMixin` (Kora's verdict for the
+    entity's class, a byte; whether it glows, shows its name and carries the burning flag, an int; its scale and the
+    attribute count it was read at, a float and a long; `remainingFireTicks` and `getSharedFlag` shadowed), and
+    `render/chunk/occlusion/CullInputs` (the verdicts, the flags, the count and the compare). The flags hold until the
+    entity's synched data changes: new `mixin/features/render/entity/cull/EntityInputsDataMixin` clears them in
+    `SynchedEntityData.set` and `assignValue` (an argument injector at `DataItem.setValue`). The scale holds until any
+    attribute changes, anywhere: new `AttributeVersionMixin` there counts each change (a variable injector at
+    `AttributeMap.onAttributeModified`'s head). `CeleritasWorldRenderer.isEntityVisible` reads them where the class's
+    verdict allows: Kora's `reuse/KeptCullInputs`, handed in at startup through `CullInputs.configure`, keeps a class's
+    inputs only where its classes declare none of the methods the kept answers follow but vanilla's own and no other
+    mod's mixin changes one of them (decision 47). Elsewhere, and for players, it asks the entity every frame as before.
+    Burning is worked out as `displayFireAnimation` does, from the kept flag and the entity's own fields. Kora's reuse
+    compare checks every kept answer used against vanilla's methods asked anew (`-Dkora.reuse.compare=true`, kind "cull
+    inputs", with a self-test that plants a difference). `-Dkora.engine.keptInputs=false`
+    (`util/KoraFlags.KEEP_CULL_INPUTS`): asked every frame, as before.
 - **The world's change count** (the frame-time prompt's Block entities, Phase 4; docs/blockentities/PHASE4.md): new
   `render/chunk/WorldChanges`, a count bumped by every section marked dirty (`SimpleWorldRenderer.scheduleRebuildForChunk`,
   where vanilla's block and light changes land), every chunk's blocks or light arriving or leaving

@@ -13,8 +13,9 @@ import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityOcclusion;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.CullInputs;
+import org.embeddedt.embeddium.impl.render.chunk.occlusion.EntityCullData;
 import org.embeddedt.embeddium.impl.render.chunk.occlusion.OcclusionStamped;
-import org.embeddedt.embeddium.impl.render.chunk.occlusion.SectionAnswerKept;
 import org.embeddedt.embeddium.impl.util.KoraFlags;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -303,6 +304,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
      * skipped: a text or item display may be scaled far past the box its maker set. Then the occlusion culling's verdict
      * (EntityOcclusion): the box, grown by how far the entity may move, is recorded for the next search, and the entity
      * skipped while a current verdict hides a box it lies in; players and mannequins only with entities.culling.players.
+     * The entity's own inputs to it (glowing, its name shown, its fire, its scale) are kept on it until what they read
+     * changes, where its class reads them as vanilla's own do (CullInputs: the Close prompt's culling test).
      *
      * @param boundingBox the renderer's culling box, grown by half a block (EntityRenderer.shouldRender)
      * @param shadowRadius the renderer's shadow radius
@@ -316,8 +319,17 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             return true;
         }
 
+        // KORA: what the engine keeps on every entity (its stamps, its section answer, its inputs), asked for once
+        EntityCullData data = entity instanceof EntityCullData d ? d : null;
+        // KORA: its own inputs kept (CullInputs); 0 where its class or type keeps none, or they aren't kept
+        int kept = data != null && CullInputs.keep() ? CullInputs.flags(data, entity) : 0;
+
+        if (KoraFlags.REUSE_COMPARE && kept != 0) {
+            CullInputs.compare(data, entity, kept);
+        }
+
         // Ensure entities with outlines or nametags are always visible
-        if (ClientUtil.shouldEntityAppearGlowing(entity) || entity.shouldShowName()) {
+        if (kept != 0 ? CullInputs.drawnAlways(kept) : ClientUtil.shouldEntityAppearGlowing(entity) || entity.shouldShowName()) {
             if (EntityOcclusion.DEBUG) {
                 EntityOcclusion.countEarly++;
             }
@@ -335,7 +347,11 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         double maxX = boundingBox.maxX, maxY = boundingBox.maxY, maxZ = boundingBox.maxZ;
         double x = entity.getX(), y = entity.getY(), z = entity.getZ();
 
-        float radius = entity instanceof LivingEntity living ? shadowRadius * Math.max(1.0F, living.getScale()) : shadowRadius;
+        float radius = shadowRadius;
+
+        if (entity instanceof LivingEntity living) {
+            radius = shadowRadius * Math.max(1.0F, (kept & CullInputs.LIVING) != 0 ? CullInputs.scale(data, living) : living.getScale());
+        }
 
         if (radius > 0.0F) {
             minX = Math.min(minX, x - radius);
@@ -348,7 +364,7 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
         // ground the lower ones are inside the block it stands on, which no pixel shows
         minY = Math.min(minY, entity.onGround() ? y : Math.floor(y - 1.0));
 
-        if (entity.displayFireAnimation()) {
+        if (kept != 0 ? CullInputs.onFire(data, entity, kept) : entity.displayFireAnimation()) {
             double width = entity.getBbWidth();
             minX -= 0.35 * width;
             maxX += 0.35 * width;
@@ -359,8 +375,8 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
 
         // KORA: the section test's answer kept with the sections the box covers and the search it read (the Reuse prompt's
         // culling work kept): the same answer, without the lattice reads
-        boolean inSections = KoraFlags.KEEP_SECTION_ANSWERS && entity instanceof SectionAnswerKept kept
-                ? this.isBoxVisible(kept, minX, minY, minZ, maxX, maxY, maxZ)
+        boolean inSections = KoraFlags.KEEP_SECTION_ANSWERS && data != null
+                ? this.isBoxVisible(data, minX, minY, minZ, maxX, maxY, maxZ)
                 : this.isBoxVisible(minX, minY, minZ, maxX, maxY, maxZ);
 
         if (!inSections) {
@@ -370,18 +386,18 @@ public class CeleritasWorldRenderer extends SimpleWorldRenderer<ClientLevel,
             return false;
         }
 
-        if (EntityOcclusion.enabled() && entity instanceof OcclusionStamped stamped && (EntityOcclusion.cullPlayers() || !(entity instanceof Avatar))) {
+        if (EntityOcclusion.enabled() && data != null && (EntityOcclusion.cullPlayers() || !(entity instanceof Avatar))) {
             // How far it may move before a later frame draws the next search: three ticks at its last tick's pace. Only
             // how often the verdict holds depends on it: one for a box the entity has left is never taken.
             double dx = x - entity.xOld, dy = y - entity.yOld, dz = z - entity.zOld;
             double margin = 0.0625 + 3.0 * Math.sqrt(dx * dx + dy * dy + dz * dz);
-            EntityOcclusion.recordEntity(stamped, minX - margin, minY - margin, minZ - margin, maxX + margin, maxY + margin, maxZ + margin);
+            EntityOcclusion.recordEntity(data, minX - margin, minY - margin, minZ - margin, maxX + margin, maxY + margin, maxZ + margin);
 
             if (EntityOcclusion.DEBUG) {
                 EntityOcclusion.countRecorded++;
             }
 
-            if (EntityOcclusion.isHidden(stamped, minX, minY, minZ, maxX, maxY, maxZ)) {
+            if (EntityOcclusion.isHidden(data, minX, minY, minZ, maxX, maxY, maxZ)) {
                 // KORA: counted for the debug log, and for the performance overlay while it shows the count
                 if (EntityOcclusion.DEBUG || EntityOcclusion.counting) {
                     EntityOcclusion.countHidden++;
