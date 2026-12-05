@@ -15,10 +15,14 @@ public class SingleQuadParticleMixin {
     @Unique
     private static final Quaternionf celeritas$scratchRotation = new Quaternionf();
 
-    // Kora: a redirect of the allocation itself (a value injector would still allocate), and only on the render thread,
-    // in case a mod extracts particles elsewhere.
+    // Kora: any other thread extracting particles gets one of its own, made once (Kora's particle threads extract
+    // particles that override extract() through it, a quaternion per particle otherwise).
+    @Unique
+    private static final ThreadLocal<Quaternionf> celeritas$threadRotation = ThreadLocal.withInitial(Quaternionf::new);
+
+    // Kora: a redirect of the allocation itself (a value injector would still allocate).
     @Redirect(method = "extract", at = @At(value = "NEW", target = "()Lorg/joml/Quaternionf;", remap = false))
     private Quaternionf celeritas$useScratchRotation() {
-        return RenderSystem.isOnRenderThread() ? celeritas$scratchRotation.identity() : new Quaternionf();
+        return (RenderSystem.isOnRenderThread() ? celeritas$scratchRotation : celeritas$threadRotation.get()).identity();
     }
 }

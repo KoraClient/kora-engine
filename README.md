@@ -184,7 +184,9 @@ The commits after the import hold every change; in short:
   MixinExtras' `@WrapOperation` on a per-frame path (particles, entity culling), a value injector reading the local does
   the same without the `Operation`, which boxes its arguments into an array per call; entity culling applies to the
   entity's own box and leaves the two leash tests vanilla's. The scratch rotations fall back to a new one off the render
-  thread (model baking poses parts on worker threads).
+  thread (model baking poses parts on worker threads), but the particles': any other thread extracting particles gets a
+  rotation of its own, made once (a `ThreadLocal`; Kora's particle threads, the Close prompt's 1.1, extract the particles
+  that override `extract` through it).
 - **No allocations per frame** (CLAUDE.md decision 3; Phase 1's allocation probe, measured with JFR's allocation
   samples filtered to the engine's frames, `tools/bench/JfrTop.java --stacks`: the engine's own code allocated 5.2 KB
   per frame on a still vista and 16.6 KB flying before, nothing after; what remains under its frames is vanilla's code
