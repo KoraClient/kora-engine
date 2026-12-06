@@ -508,5 +508,14 @@ The commits after the import hold every change; in short:
   in another order besides, so a pixel on an edge, a face's or a texel's, could take the other side's color. Programs
   compiled with `KORA_VANILLA_TRANSFORM` take `u_CameraOffset` and a region offset from the camera's block; a program
   without the uniform (a shader pack's) gets upstream's. `-Dkora.engine.vanillaTransform=false`: upstream's arithmetic.
+- **A fluid's quads are vanilla's** (the Close prompt's section 3, docs/close/PHASE1.md 13.6;
+  `modern/.../pipeline/FluidRenderer`, `util/KoraFlags.VANILLA_FLUID`): upstream split a fluid's top face along the
+  diagonal its corners' heights picked, where vanilla's `LiquidBlockRenderer` always splits it from the north-west
+  corner to the south-east one (a flowing surface whose corners aren't in one plane is another surface split the other
+  way); upstream wrote a side's vertices starting at its second corner, and its back face by the top face's flip, both
+  split along the other diagonal; and it summed a south or east side's inset as `s + (1 - 0.001)`, where vanilla's
+  `(s + 1) - 0.001` can land a last bit away. Each is vanilla's now: the top face's order, the sides' order with their
+  back faces in reverse, and vanilla's sum. Kora had already left out upstream's other choice of diagonal, by the
+  corners' light (`BlockRenderer`'s reorienting). `-Dkora.engine.vanillaFluid=false`: upstream's quads.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

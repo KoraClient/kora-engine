@@ -65,6 +65,8 @@ public class FluidRenderer {
     // TODO: allow this to be changed by vertex format
     // TODO: move fluid rendering to a separate render pass and control glPolygonOffset and glDepthFunc to fix this properly
     private static final float EPSILON = 0.001f;
+    // Kora: a far side's inset (the south and east sides' 1 - EPSILON), which vanilla writes as (s + 1) - EPSILON
+    private static final float FAR_INSET = 1.0f - EPSILON;
     private static final float ALIGNED_EQUALS_EPSILON = 0.011f;
 
     private static final float SPRITE_UV_SCALING_RANGE = 1f;
@@ -365,11 +367,13 @@ public class FluidRenderer {
                     && isAlignedEquals(southEastHeight, southWestHeight)
                     && isAlignedEquals(southWestHeight, northEastHeight);
 
-            boolean creaseNorthEastSouthWest = aligned
+            // Kora: vanilla splits the top face from its north-west corner to its south-east one whatever the corners'
+            // heights (KoraFlags.VANILLA_FLUID); upstream picked the diagonal by them, which moves a flowing surface
+            boolean creaseNorthEastSouthWest = !KoraFlags.VANILLA_FLUID && (aligned
                     || northEastHeight > northWestHeight && northEastHeight > southEastHeight
                     || northEastHeight < northWestHeight && northEastHeight < southEastHeight
                     || southWestHeight > northWestHeight && southWestHeight > southEastHeight
-                    || southWestHeight < northWestHeight && southWestHeight < southEastHeight;
+                    || southWestHeight < northWestHeight && southWestHeight < southEastHeight);
 
             if (creaseNorthEastSouthWest) {
                 setVertex(quad, 1, 0.0f, northWestHeight, 0.0f, u1, v1);
@@ -505,10 +509,19 @@ public class FluidRenderer {
 
                 quad.setSprite(sprite);
 
-                setVertex(quad, 0, x2, c2, z2, u2, v2);
-                setVertex(quad, 1, x2, yOffset, z2, u2, v3);
-                setVertex(quad, 2, x1, yOffset, z1, u1, v3);
-                setVertex(quad, 3, x1, c1, z1, u1, v1);
+                if (KoraFlags.VANILLA_FLUID) {
+                    // Kora: vanilla's order (LiquidBlockRenderer), the first corner's top first, so the quad is split
+                    // along vanilla's diagonal; its back face is these in reverse (writeQuad's reverse)
+                    setVertex(quad, 0, x1, c1, z1, u1, v1);
+                    setVertex(quad, 1, x2, c2, z2, u2, v2);
+                    setVertex(quad, 2, x2, yOffset, z2, u2, v3);
+                    setVertex(quad, 3, x1, yOffset, z1, u1, v3);
+                } else {
+                    setVertex(quad, 0, x2, c2, z2, u2, v2);
+                    setVertex(quad, 1, x2, yOffset, z2, u2, v3);
+                    setVertex(quad, 2, x1, yOffset, z1, u1, v3);
+                    setVertex(quad, 3, x1, c1, z1, u1, v1);
+                }
 
                 // Kora: the level's shades, as vanilla's LiquidBlockRenderer takes them: NORTH's for both Z sides,
                 // WEST's for both X sides; with vanilla's color (KoraFlags.VANILLA_COLOR), times UP's first, as its
@@ -525,7 +538,7 @@ public class FluidRenderer {
                 this.writeQuad(meshBuilder, material, offset, quad, facing, false, ctx);
 
                 if (!isOverlay) {
-                    this.writeQuad(meshBuilder, material, offset, quad, facing.getOpposite(), true, ctx);
+                    this.writeQuad(meshBuilder, material, offset, quad, facing.getOpposite(), true, KoraFlags.VANILLA_FLUID, ctx);
                 }
 
             }
@@ -584,15 +597,24 @@ public class FluidRenderer {
 
     private void writeQuad(ChunkModelBuilder builder, Material material, Vector3fc offset, ModelQuadView quad,
                            ModelQuadFacing facing, boolean flip, BlockRenderContext ctx) {
+        this.writeQuad(builder, material, offset, quad, facing, flip, false, ctx);
+    }
+
+    /**
+     * Kora: {@code reverse} writes a flipped quad's vertices in reverse order, as vanilla writes a side's back face
+     * (its top's back face keeps the first vertex first, as a flip without it does).
+     */
+    private void writeQuad(ChunkModelBuilder builder, Material material, Vector3fc offset, ModelQuadView quad,
+                           ModelQuadFacing facing, boolean flip, boolean reverse, BlockRenderContext ctx) {
         var vertices = this.vertices;
 
         int trueNormal = facing != ModelQuadFacing.UNASSIGNED ? facing.getPackedNormal() : ModelQuadUtil.calculateNormal(quad);
 
         for (int i = 0; i < 4; i++) {
-            var out = vertices[flip ? (3 - i + 1) & 0b11 : i];
-            out.x = offset.x() + quad.getX(i);
+            var out = vertices[flip ? (reverse ? 3 - i : (3 - i + 1) & 0b11) : i];
+            out.x = position(offset.x(), quad.getX(i));
             out.y = offset.y() + quad.getY(i);
-            out.z = offset.z() + quad.getZ(i);
+            out.z = position(offset.z(), quad.getZ(i));
 
             out.color = this.quadColors[i];
             out.u = quad.getTexU(i);
@@ -612,6 +634,19 @@ public class FluidRenderer {
 
         var vertexBuffer = builder.getVertexBuffer(facing);
         vertexBuffer.push(vertices, material);
+    }
+
+    /**
+     * Kora: a vertex's coordinate in the section. Vanilla writes a far side's inset as {@code (s + 1.0F) - 0.001F}
+     * (KoraFlags.VANILLA_FLUID), where upstream's {@code s + (1.0F - 0.001F)} can land a last bit away; every other
+     * coordinate is the block's place plus the quad's, as vanilla's.
+     */
+    private static float position(float origin, float local) {
+        if (KoraFlags.VANILLA_FLUID && local == FAR_INSET) {
+            return (origin + 1.0F) - EPSILON;
+        }
+
+        return origin + local;
     }
 
     private static void setVertex(ModelQuadViewMutable quad, int i, float x, float y, float z, float u, float v) {

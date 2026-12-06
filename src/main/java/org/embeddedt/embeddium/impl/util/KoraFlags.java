@@ -138,6 +138,18 @@ public final class KoraFlags {
      */
     public static final boolean VANILLA_TRANSFORM = !"false".equals(System.getProperty("kora.engine.vanillaTransform"));
 
+    /**
+     * A fluid's quads as vanilla's LiquidBlockRenderer writes them: the top face always split from its north-west corner
+     * to its south-east one, where upstream picked the diagonal by the corners' heights (on a flowing surface whose
+     * corners aren't in one plane, another surface); each side's vertices in vanilla's order, its back face in reverse,
+     * so it's split along vanilla's diagonal too; and a south or east side's inset as vanilla sums it,
+     * {@code (s + 1.0F) - 0.001F}, where upstream's {@code s + (1.0F - 0.001F)} can land a last bit away. Kora had already
+     * taken out upstream's other choice of diagonal, by the corners' light (BlockRenderer's reorienting). Sections are
+     * built with it, so no frame draws more. Close prompt, section 3 (docs/close/PHASE1.md 13.6).
+     * {@code -Dkora.engine.vanillaFluid=false}: upstream's.
+     */
+    public static final boolean VANILLA_FLUID = !"false".equals(System.getProperty("kora.engine.vanillaFluid"));
+
     private static long searchSpinNanos() {
         String value = System.getProperty("kora.engine.searchSpin");
         long micros = Runtime.getRuntime().availableProcessors() < 8 ? 0L : 100L;
