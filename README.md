@@ -498,5 +498,15 @@ The commits after the import hold every change; in short:
   shades. `VANILLA` does vanilla's arithmetic in vanilla's order; a fluid's sides also take the level's shade for UP times
   their own, as vanilla's `k * ar * f` has it (1.0 but in the Nether's light, 0.9). `-Dkora.engine.vanillaColor=false`:
   upstream's arithmetic.
+- **A vertex's position is worked out as vanilla's** (the Close prompt's section 3, docs/close/PHASE1.md 13.5;
+  `shaders/blocks/block_layer_opaque.vsh`, `render/chunk/DefaultChunkRenderer`, `shader/ChunkShaderInterface`,
+  `DefaultChunkShaderInterface`, `ChunkShaderOptions`, `util/KoraFlags.VANILLA_TRANSFORM`): upstream added one float to
+  the vertex, the region's offset less the camera's fraction, the fraction first rounded to 1/65,536 of a block
+  (`CameraTransform`'s precision modifier of 128 blocks). Vanilla's `terrain.vsh` adds the section's offset from the
+  camera's block (whole blocks, exact) and then the camera's offset within its block, `(float) (block - camera)`
+  (`GlobalSettingsUniform`). Upstream's terrain sat up to 7.6e-6 blocks from vanilla's on each axis, each vertex rounded
+  in another order besides, so a pixel on an edge, a face's or a texel's, could take the other side's color. Programs
+  compiled with `KORA_VANILLA_TRANSFORM` take `u_CameraOffset` and a region offset from the camera's block; a program
+  without the uniform (a shader pack's) gets upstream's. `-Dkora.engine.vanillaTransform=false`: upstream's arithmetic.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

@@ -38,6 +38,12 @@ uniform int u_FogShape;
 
 uniform vec3 u_RegionOffset;
 
+#ifdef KORA_VANILLA_TRANSFORM
+// Kora: the camera's offset within its block, (float) (block - camera), as vanilla's CameraOffset; u_RegionOffset is then
+// the region's offset from the camera's block, whole blocks (KoraFlags.VANILLA_TRANSFORM)
+uniform vec3 u_CameraOffset;
+#endif
+
 #if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
 uniform float celeritas_ChunkAges[REGION_SIZE];
 #endif
@@ -47,7 +53,13 @@ void main() {
 
     // Transform the chunk-local vertex position into world model space
     vec3 translation = u_RegionOffset + _get_draw_translation(_draw_id);
+#ifdef KORA_VANILLA_TRANSFORM
+    // Kora: in terrain.vsh's order, Position + (ChunkPosition - CameraBlockPos) + CameraOffset: the vertex plus its
+    // section's whole-block offset from the camera's block (exact), then the camera's offset within its block
+    vec3 position = _vert_position + translation + u_CameraOffset;
+#else
     vec3 position = _vert_position + translation;
+#endif
 
 #if defined(USE_FOG_POSTMODERN)
     v_SphericalFragDistance = getFragDistance(FOG_SHAPE_SPHERICAL, position);

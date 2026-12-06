@@ -13,6 +13,18 @@ public interface ChunkShaderInterface {
     void setRegionOffset(float x, float y, float z);
     void setTextureSlot(ChunkShaderTextureSlot slot, int val);
 
+    /**
+     * Kora: whether the program adds the camera's offset within its block after the region's whole-block offset, as
+     * vanilla does (KoraFlags.VANILLA_TRANSFORM): then the region offset is the region's from the camera's block, exact.
+     */
+    default boolean takesCameraOffset() {
+        return false;
+    }
+
+    /** Kora: the camera's offset within its block, (float) (block - camera), for a program that takes it. */
+    default void setCameraOffset(float x, float y, float z) {
+    }
+
     default void setSectionAges(long timestamp, long[] loadTimes) {
 
     }

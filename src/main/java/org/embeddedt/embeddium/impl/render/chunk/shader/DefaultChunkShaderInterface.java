@@ -32,6 +32,8 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
     private final GlUniformMatrix4f uniformModelViewMatrix;
     private final GlUniformMatrix4f uniformProjectionMatrix;
     private final GlUniformFloat3v uniformRegionOffset;
+    // Kora: the camera's offset within its block, in the programs compiled with KORA_VANILLA_TRANSFORM, else null
+    private final GlUniformFloat3v uniformCameraOffset;
     private final GlUniformFloatArray uniformChunkAges;
 
     // The additional shader components used by this program in order to setup the appropriate GL state
@@ -57,6 +59,7 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
         this.uniformModelViewMatrix = context.bindUniform("u_ModelViewMatrix", GlUniformMatrix4f::new);
         this.uniformProjectionMatrix = context.bindUniform("u_ProjectionMatrix", GlUniformMatrix4f::new);
         this.uniformRegionOffset = context.bindUniform("u_RegionOffset", GlUniformFloat3v::new);
+        this.uniformCameraOffset = context.bindUniformIfPresent("u_CameraOffset", GlUniformFloat3v::new);
         this.uniformChunkAges = context.bindUniformIfPresent("celeritas_ChunkAges", GlUniformFloatArray::new);
 
         this.uniformTextures = new EnumMap<>(ChunkShaderTextureSlot.class);
@@ -130,6 +133,18 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
 
     public void setRegionOffset(float x, float y, float z) {
         this.uniformRegionOffset.set(x, y, z);
+    }
+
+    @Override
+    public boolean takesCameraOffset() {
+        return this.uniformCameraOffset != null;
+    }
+
+    @Override
+    public void setCameraOffset(float x, float y, float z) {
+        if (this.uniformCameraOffset != null) {
+            this.uniformCameraOffset.set(x, y, z);
+        }
     }
 
     public void setTextureSlot(ChunkShaderTextureSlot slot, int val) {

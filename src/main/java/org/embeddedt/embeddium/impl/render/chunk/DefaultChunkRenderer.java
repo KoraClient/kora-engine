@@ -356,6 +356,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
             ChunkShaderInterface shader = this.activeProgram.getInterface();
             shader.setProjectionMatrix(matrices.projection());
             shader.setModelViewMatrix(matrices.modelView());
+            setCameraOffsetUniform(shader, camera);
 
             var primitiveType = shader.getPrimitiveType();
 
@@ -480,6 +481,7 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
             ChunkShaderInterface shader = this.activeProgram.getInterface();
             shader.setProjectionMatrix(matrices.projection());
             shader.setModelViewMatrix(matrices.modelView());
+            setCameraOffsetUniform(shader, camera);
 
             var primitiveType = shader.getPrimitiveType();
 
@@ -596,6 +598,16 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
     }
 
     private static void setModelMatrixUniforms(ChunkShaderInterface shader, RenderRegion region, CameraTransform camera) {
+        if (shader.takesCameraOffset()) {
+            // Kora: vanilla's arithmetic (KoraFlags.VANILLA_TRANSFORM): the region's offset from the camera's block, a
+            // whole number of blocks; the program adds the camera's offset within its block after the vertex's position
+            // and the section's offset (setCameraOffsetUniform), as terrain.vsh does.
+            shader.setRegionOffset((float) (region.getOriginX() - floorBlock(camera.x)),
+                    (float) (region.getOriginY() - floorBlock(camera.y)),
+                    (float) (region.getOriginZ() - floorBlock(camera.z)));
+            return;
+        }
+
         float x = getCameraTranslation(region.getOriginX(), camera.intX, camera.fracX);
         float y = getCameraTranslation(region.getOriginY(), camera.intY, camera.fracY);
         float z = getCameraTranslation(region.getOriginZ(), camera.intZ, camera.fracZ);
@@ -605,6 +617,23 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
     private static float getCameraTranslation(int chunkBlockPos, int cameraBlockPos, float cameraPos) {
         return (chunkBlockPos - cameraBlockPos) - cameraPos;
+    }
+
+    /**
+     * Kora: the camera's offset within its block, {@code (float) (block - camera)} as vanilla's GlobalSettingsUniform
+     * makes it, once per pass, for a program that takes it (KoraFlags.VANILLA_TRANSFORM).
+     */
+    private static void setCameraOffsetUniform(ChunkShaderInterface shader, CameraTransform camera) {
+        if (shader.takesCameraOffset()) {
+            shader.setCameraOffset((float) (floorBlock(camera.x) - camera.x), (float) (floorBlock(camera.y) - camera.y),
+                    (float) (floorBlock(camera.z) - camera.z));
+        }
+    }
+
+    // Kora: Mth.floor's, the camera's block as vanilla takes it (CameraTransform's integral part truncates toward 0)
+    private static int floorBlock(double value) {
+        int i = (int) value;
+        return value < i ? i - 1 : i;
     }
 
     private GlTessellation prepareTessellation(CommandList commandList, RenderRegion region, TerrainRenderPass pass) {

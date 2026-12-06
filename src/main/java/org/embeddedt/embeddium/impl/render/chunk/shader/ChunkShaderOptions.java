@@ -4,6 +4,7 @@ import org.embeddedt.embeddium.impl.gl.shader.ShaderConstants;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.sampling.TerrainSampling;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 
 import java.util.List;
 
@@ -28,6 +29,11 @@ public record ChunkShaderOptions(List<ChunkShaderComponent.Factory<?>> component
         }
 
         constants.addAll(pass.extraDefines());
+
+        // Kora: vanilla's position arithmetic (KoraFlags.VANILLA_TRANSFORM); a program it reaches takes u_CameraOffset
+        if (KoraFlags.VANILLA_TRANSFORM) {
+            constants.add("KORA_VANILLA_TRANSFORM");
+        }
 
         this.sampling.addDefines(constants);
 

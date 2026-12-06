@@ -125,6 +125,19 @@ public final class KoraFlags {
      */
     public static final boolean VANILLA_COLOR = !"false".equals(System.getProperty("kora.engine.vanillaColor"));
 
+    /**
+     * The terrain's vertex positions by vanilla's arithmetic (terrain.vsh): the vertex's position plus its section's
+     * offset from the camera's block, a whole number of blocks and exact, then the camera's offset within its block,
+     * {@code (float) (block - camera)} as vanilla's GlobalSettingsUniform makes it. Upstream added one float to the vertex:
+     * the region's offset less the camera's fraction, the fraction first rounded to 1/65,536 of a block (CameraTransform's
+     * precision modifier of 128 blocks, against seams its own sum would leave). The whole terrain sat up to 7.6e-6 blocks
+     * from vanilla's on each axis (4.9e-6 with the eyes 1.62 above a whole block), each vertex rounded in another order
+     * besides, so a pixel on an edge, a face's or a texel's, could take the other side's color. Only in the programs that
+     * take the camera's offset (compiled with KORA_VANILLA_TRANSFORM: not a shader pack's). Close prompt, section 3
+     * (docs/close/PHASE1.md 13.5). {@code -Dkora.engine.vanillaTransform=false}: upstream's.
+     */
+    public static final boolean VANILLA_TRANSFORM = !"false".equals(System.getProperty("kora.engine.vanillaTransform"));
+
     private static long searchSpinNanos() {
         String value = System.getProperty("kora.engine.searchSpin");
         long micros = Runtime.getRuntime().availableProcessors() < 8 ? 0L : 100L;
