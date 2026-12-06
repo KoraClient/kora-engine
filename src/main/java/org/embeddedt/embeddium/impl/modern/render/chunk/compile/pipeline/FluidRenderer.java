@@ -30,6 +30,7 @@ import org.embeddedt.embeddium.impl.render.chunk.data.MinecraftBuiltRenderSectio
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
 import org.embeddedt.embeddium.impl.util.DirectionUtil;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
@@ -113,7 +114,8 @@ public class FluidRenderer {
 
         this.doVanillaRenderedFluidsExist = false;
 
-        this.colorEncoder = ChunkColorWriter.EMBEDDIUM;
+        // Kora: vanilla's color arithmetic to the bit by default (KoraFlags.VANILLA_COLOR, docs/close/PHASE1.md 13).
+        this.colorEncoder = KoraFlags.VANILLA_COLOR ? ChunkColorWriter.VANILLA : ChunkColorWriter.EMBEDDIUM;
     }
 
     /**
@@ -509,8 +511,13 @@ public class FluidRenderer {
                 setVertex(quad, 3, x1, c1, z1, u1, v1);
 
                 // Kora: the level's shades, as vanilla's LiquidBlockRenderer takes them: NORTH's for both Z sides,
-                // WEST's for both X sides.
+                // WEST's for both X sides; with vanilla's color (KoraFlags.VANILLA_COLOR), times UP's first, as its
+                // `k * ar * f` has it (1.0 but in the Nether's light, 0.9).
                 float br = world.getShade(dir.getAxis() == Direction.Axis.Z ? Direction.NORTH : Direction.WEST, true);
+
+                if (KoraFlags.VANILLA_COLOR) {
+                    br = world.getShade(Direction.UP, true) * br;
+                }
 
                 ModelQuadFacing facing = ModernQuadFacing.fromDirection(dir);
 

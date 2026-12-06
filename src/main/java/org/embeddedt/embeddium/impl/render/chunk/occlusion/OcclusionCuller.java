@@ -140,10 +140,19 @@ public class OcclusionCuller {
     // Lattice index of the camera section when it is the search root, else -1. It is visited inline, never tested.
     private int cameraSectionIndex;
 
-    public OcclusionCuller(SectionLattice lattice, int minSectionY, int maxSectionY, boolean rasterOcclusion) {
+    // Kora: the render distance in chunks when the terrain search takes vanilla's reach (KoraFlags.VANILLA_DISTANCE),
+    // else -1; this search's (-1 for the shadow pass's fallback); and how many entries at the queue's head are the seeds
+    // of a search from outside the world's height (initOutsideWorldHeight), which vanilla takes at any height.
+    private final int vanillaViewDistance;
+    private int searchVanillaDistance = -1;
+    private int seedTail;
+
+    public OcclusionCuller(SectionLattice lattice, int minSectionY, int maxSectionY, boolean rasterOcclusion,
+                           int vanillaViewDistance) {
         this.lattice = lattice;
         this.minSectionY = minSectionY;
         this.maxSectionY = maxSectionY;
+        this.vanillaViewDistance = vanillaViewDistance;
         this.rasterOccluder = rasterOcclusion ? new RasterOccluder() : null;
 
         if (rasterOcclusion && RASTER_FULL_PASS) {
@@ -232,7 +241,11 @@ public class OcclusionCuller {
         }
         this.visibleCount = 0;
 
-        this.regionCullCache.begin(viewport, searchDistance, numRegions);
+        // Kora: vanilla's reach for the terrain's own search, not the shadow pass's fallback (KoraFlags.VANILLA_DISTANCE).
+        this.searchVanillaDistance = visitState == this.lattice.visitState ? this.vanillaViewDistance : -1;
+        this.seedTail = 0;
+
+        this.regionCullCache.begin(viewport, this.regionDistance(viewport, searchDistance), numRegions);
 
         this.isCameraInUnloadedSection = false;
         this.isMultiRootSearch = false;
@@ -328,6 +341,8 @@ public class OcclusionCuller {
         final int camAngleY = angleOrigin(transform.y);
         final int camAngleZ = angleOrigin(transform.z);
         final int angleSlack = this.angleSlack;
+        final int vanillaDistance = this.searchVanillaDistance;
+        final int seedTail = this.seedTail;
 
         int head = 0;
         int tail = this.tail;
@@ -371,7 +386,18 @@ public class OcclusionCuller {
             // left inconclusive.
             boolean visible;
 
-            if (classification == RegionCullCache.FULLY_INSIDE) {
+            if (vanillaDistance >= 0) {
+                // Kora: vanilla's reach in place of the circle (KoraFlags.VANILLA_DISTANCE). The regions were classified out
+                // to the ring around it, so of their distance results only OUTSIDE stands; the frustum's stand as before.
+                if (classification == RegionCullCache.OUTSIDE
+                        || !isInVanillaDistance(chunkX, chunkY, chunkZ, camX, camY, camZ, vanillaDistance, head <= seedTail)) {
+                    visible = false;
+                } else {
+                    visible = classification == RegionCullCache.FULLY_INSIDE
+                            || classification == RegionCullCache.PARTIAL_FRUSTUM_IN
+                            || isWithinFrustum(viewport, chunkX, chunkY, chunkZ);
+                }
+            } else if (classification == RegionCullCache.FULLY_INSIDE) {
                 visible = true;
             } else if (classification == RegionCullCache.OUTSIDE) {
                 visible = false;
@@ -830,6 +856,42 @@ public class OcclusionCuller {
     }
 
     /**
+     * Kora: vanilla's reach (KoraFlags.VANILLA_DISTANCE): {@code ChunkTrackingView.isInViewDistance}'s chunk rule, the
+     * distance in chunks from the camera's chunk, less one on each axis, under the render distance; and
+     * {@code SectionOcclusionGraph}'s no more sections up or down than the render distance, which vanilla doesn't ask of
+     * the sections it seeds from outside the world's height.
+     */
+    static boolean isInVanillaDistance(int chunkX, int chunkY, int chunkZ, int camX, int camY, int camZ, int viewDistance,
+                                       boolean seed) {
+        int dx = Math.max(0, Math.abs(chunkX - camX) - 1);
+        int dz = Math.max(0, Math.abs(chunkZ - camZ) - 1);
+
+        return (dx * dx) + (dz * dz) < viewDistance * viewDistance && (seed || Math.abs(chunkY - camY) <= viewDistance);
+    }
+
+    /**
+     * Kora: the distance the regions are classified out to. With vanilla's reach, the farthest a section it takes can
+     * be: a chunk's nearest point lies under the render distance plus one chunk's diagonal away, and its sections under
+     * the render distance up or down; without bound when the camera is outside the world's height, where vanilla takes
+     * its seeds at any height.
+     */
+    private float regionDistance(Viewport viewport, float searchDistance) {
+        int viewDistance = this.searchVanillaDistance;
+
+        if (viewDistance < 0) {
+            return searchDistance;
+        }
+
+        int y = viewport.getChunkCoord().y();
+
+        if (y < this.minSectionY || y >= this.maxSectionY) {
+            return Float.POSITIVE_INFINITY;
+        }
+
+        return (viewDistance + 2) * 16.0f;
+    }
+
+    /**
      * Test the search's render-distance shape against a section bounding box.
      * Horizontal distance is circular in X/Z, while vertical distance is
      * tested independently so tall searches do not use a spherical cutoff.
@@ -1009,6 +1071,9 @@ public class OcclusionCuller {
                 this.tryVisitNode(visitState, queue, origin.x() + x, height, origin.z() + z, direction, frameStamp, viewport);
             }
         }
+
+        // Kora: the seeds, at the queue's head (vanilla's reach takes them at any height).
+        this.seedTail = this.tail;
     }
 
     // Seed-only visit: reject unloaded/out-of-window cells before doing a

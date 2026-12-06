@@ -205,12 +205,15 @@ public final class SectionLattice {
     /**
      * @param hasShadowPass whether the lattice must also support {@link #findShadowVisible}, which costs a second
      *                      visit-state array
+     * @param vanillaViewDistance Kora: the render distance in chunks for vanilla's reach in the terrain search
+     *                            (KoraFlags.VANILLA_DISTANCE), else -1
      */
-    public SectionLattice(int minSectionY, int maxSectionY, boolean hasShadowPass, boolean rasterOcclusion) {
+    public SectionLattice(int minSectionY, int maxSectionY, boolean hasShadowPass, boolean rasterOcclusion,
+                          int vanillaViewDistance) {
         this.minSectionY = minSectionY;
         this.maxSectionY = maxSectionY;
         this.worldDimY = Math.toIntExact((long) maxSectionY - minSectionY + 2);
-        this.culler = new OcclusionCuller(this, minSectionY, maxSectionY, rasterOcclusion);
+        this.culler = new OcclusionCuller(this, minSectionY, maxSectionY, rasterOcclusion, vanillaViewDistance);
         this.shadowCuller = hasShadowPass ? new ShadowOcclusionCuller(this) : null;
         this.rasterOcclusion = rasterOcclusion;
     }

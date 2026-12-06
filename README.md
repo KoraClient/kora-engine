@@ -474,5 +474,29 @@ The commits after the import hold every change; in short:
   had started late. Each side now spins up to 100 microseconds (`Thread.onSpinWait`) for the field the other writes, then
   parks as before; none under eight processors, as the particles' threads. `-Dkora.engine.searchSpin=<microseconds>`, 0
   or false: they park at once, as before.
+- **The search reaches the sections vanilla's does** (the Close prompt's section 3, docs/close/PHASE1.md 13;
+  `render/chunk/occlusion/OcclusionCuller`, `SectionLattice`, `lists/SectionGraph`, `RenderSectionManager`,
+  `util/KoraFlags.VANILLA_DISTANCE`): upstream's search took a section whose nearest point lies within a circle of the
+  render distance in blocks, and fewer than that many blocks up or down. Vanilla takes a chunk whose distance in chunks
+  from the camera's, less one on each axis, is under the render distance (`ChunkTrackingView.isInViewDistance`:
+  `max(0, |dx| - 1)² + max(0, |dz| - 1)² < d²`), and sections at most the render distance up or down
+  (`SectionOcclusionGraph`), the seeds from above or below the world at any height. The ring between the two lies wholly
+  past the end of the render distance's fog (cylindrical, ending at the distance in blocks), so vanilla draws it in the
+  fog's color, and it shows wherever it stands against the sky: the bench world's town, high above the frozen shots'
+  garden, behind the cloud at the top edge of seven shots (`day`, `night`, `glowing`, `frames`, `mobs`, `translucent`,
+  `pack-day`). The search's own visit state now tests vanilla's rule
+  (`OcclusionCuller.isInVanillaDistance`, before the frustum), with the region pre-cull's reach widened to the render
+  distance plus two chunks, or unlimited from outside the world's height; the shadow pass's search (its own visit state)
+  keeps upstream's circle. `-Dkora.engine.vanillaDistance=false`: the circle, as upstream.
+- **A vertex's color is vanilla's to the bit** (the Close prompt's section 3, docs/close/PHASE1.md 13;
+  `render/chunk/ChunkColorWriter.VANILLA`, `modern/.../pipeline/BlockRenderer`, `FluidRenderer`,
+  `util/KoraFlags.VANILLA_COLOR`): upstream multiplied a tint's channel by the vertex's shade in integers, rounding up
+  (`((channel * (int) (shade * 255)) + 255) >> 8`), where vanilla floors the float product
+  (`VertexConsumer.putBulkData`: `Mth.floor((shade * (channel / 255.0F)) * 255.0F)`, as `ARGB.colorFromFloat` has it;
+  `LiquidBlockRenderer.vertex` the same through `setColor`). On 53.5% of the channel values and shades vanilla's lighting
+  makes they land a level apart (never on an untinted face): a grass, leaf or water face a level off at most of its
+  shades. `VANILLA` does vanilla's arithmetic in vanilla's order; a fluid's sides also take the level's shade for UP times
+  their own, as vanilla's `k * ar * f` has it (1.0 but in the Nether's light, 0.9). `-Dkora.engine.vanillaColor=false`:
+  upstream's arithmetic.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

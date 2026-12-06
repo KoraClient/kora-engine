@@ -103,6 +103,28 @@ public final class KoraFlags {
      */
     public static final long SEARCH_SPIN_NANOS = searchSpinNanos();
 
+    /**
+     * The terrain search reaches the sections vanilla's does (OcclusionCuller): a chunk whose distance from the camera's,
+     * less one chunk on each axis, is under the render distance (vanilla's {@code ChunkTrackingView.isInViewDistance}),
+     * and no more sections up or down than the render distance, where upstream stops at a circle of the render distance
+     * in blocks. The ring between them lies wholly past the render distance's fog, so vanilla draws it in the fog's color,
+     * which shows wherever it stands against the sky, as a town floating above the frozen shots' garden does behind a
+     * cloud (the Close prompt's section 3, docs/close/PHASE1.md 13). {@code -Dkora.engine.vanillaDistance=false}: the
+     * circle, as upstream.
+     */
+    public static final boolean VANILLA_DISTANCE = !"false".equals(System.getProperty("kora.engine.vanillaDistance"));
+
+    /**
+     * A vertex's color is vanilla's to the bit (ChunkColorWriter.VANILLA): each channel
+     * {@code floor((shade * (channel / 255.0F)) * 255.0F)} in floats, as {@code VertexConsumer.putBulkData} and
+     * {@code LiquidBlockRenderer.vertex} have it, where upstream multiplies in integers and rounds up
+     * ({@code ((channel * (int) (shade * 255)) + 255) >> 8}): a level apart on 53.5% of the channel values and shades
+     * vanilla's lighting makes (5,888 pairs), though never on an untinted face.
+     * A fluid's sides also take the level's shade for UP times their own, as vanilla's do (the Nether's 0.9). The Close
+     * prompt's section 3 (docs/close/PHASE1.md 13). {@code -Dkora.engine.vanillaColor=false}: upstream's arithmetic.
+     */
+    public static final boolean VANILLA_COLOR = !"false".equals(System.getProperty("kora.engine.vanillaColor"));
+
     private static long searchSpinNanos() {
         String value = System.getProperty("kora.engine.searchSpin");
         long micros = Runtime.getRuntime().availableProcessors() < 8 ? 0L : 100L;

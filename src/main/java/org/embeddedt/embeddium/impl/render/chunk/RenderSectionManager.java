@@ -40,6 +40,7 @@ import org.embeddedt.embeddium.impl.common.util.MathUtil;
 import org.embeddedt.embeddium.impl.render.viewport.SearchFrustum;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
 import org.embeddedt.embeddium.impl.render.viewport.frustum.ShadowSearchFrustum;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.embeddedt.embeddium.impl.util.PositionUtil;
 import org.embeddedt.embeddium.impl.util.iterator.ByteIterator;
 import org.embeddedt.embeddium.impl.render.chunk.compile.ChunkSortOutput;
@@ -210,7 +211,10 @@ public abstract class RenderSectionManager {
         this.stillRaster = !this.useRasterOcclusionCulling() && this.wantsStillRaster();
         this.entityOccluders = EntityOcclusion.enabled();
         AsyncOcclusionMode asyncMode = ASYNC_SEARCH ? AsyncOcclusionMode.EVERYTHING : this.getAsyncOcclusionMode();
-        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.buildsOccluders());
+        // Kora: vanilla's reach in the terrain search (KoraFlags.VANILLA_DISTANCE): the same render distance vanilla's view
+        // area takes (Options.getEffectiveRenderDistance), the renderer made again when it changes.
+        this.sectionGraph = new SectionGraph(this.minSection, this.maxSection, asyncMode, hasShadowPass, this.buildsOccluders(),
+                KoraFlags.VANILLA_DISTANCE ? renderDistance : -1);
         this.renderListManager = new RenderListManager(this.sectionGraph, false, asyncMode, this.createSectionTicker());
         if (hasShadowPass) {
             this.shadowRenderListManager = new RenderListManager(this.sectionGraph, true, asyncMode, this.createSectionTicker());

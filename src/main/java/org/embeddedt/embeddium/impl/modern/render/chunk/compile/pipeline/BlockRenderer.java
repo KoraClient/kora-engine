@@ -21,6 +21,7 @@ import org.embeddedt.embeddium.impl.render.chunk.data.MinecraftBuiltRenderSectio
 import org.embeddedt.embeddium.impl.render.chunk.terrain.material.Material;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexEncoder;
 import org.embeddedt.embeddium.impl.util.DirectionUtil;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.embeddedt.embeddium.impl.util.ModelQuadUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -82,7 +83,8 @@ public class BlockRenderer {
         this.fabricModelRenderingHandler = FRAPIRenderHandler.INDIGO_PRESENT ? new IndigoBlockRenderContext(config.lighters.getLightData()) : null;
         this.isRenderPassOptEnabled = Celeritas.options().performance.useRenderPassOptimization;
 
-        this.colorEncoder = ChunkColorWriter.EMBEDDIUM;
+        // Kora: vanilla's color arithmetic to the bit by default (KoraFlags.VANILLA_COLOR, docs/close/PHASE1.md 13).
+        this.colorEncoder = KoraFlags.VANILLA_COLOR ? ChunkColorWriter.VANILLA : ChunkColorWriter.EMBEDDIUM;
     }
 
     /**
