@@ -1,5 +1,7 @@
 package org.embeddedt.embeddium.impl.render.chunk.lists;
 
+import org.embeddedt.embeddium.impl.util.KoraFlags;
+
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
@@ -14,8 +16,17 @@ import java.util.function.Supplier;
  * reads {@code done} as set sees the result. A waiter notes itself before checking {@code done} again and parking, and
  * the search thread reads the waiter after setting {@code done}, so a wake-up isn't lost. Only one search is in flight:
  * the render thread joins a search before starting the next (RenderListManager).
+ * <p>
+ * Kora: each side spins a while before it parks ({@link KoraFlags#SEARCH_SPIN_NANOS}): the search thread for the next
+ * search, the render thread for the search's end. A parked thread runs again only some tens of microseconds after it's
+ * unparked; at a few thousand frames a second, once on each side a frame, that was about what the render thread waited
+ * for the search (walk-16: the terrain setup 14.5% of the frame, nearly none of it running; docs/close/PHASE1.md 11).
+ * A spinning thread notices the field the other side wrote at once, and its unpark only leaves a permit, which the next
+ * park takes and returns from (the loop then checks again).
  */
 final class SearchHandoff {
+    private static final long SPIN_NANOS = KoraFlags.SEARCH_SPIN_NANOS;
+
     private final Thread thread;
 
     private volatile Supplier<?> task;
@@ -36,6 +47,10 @@ final class SearchHandoff {
     private void loop() {
         while (!this.stopped) {
             Supplier<?> next = this.task;
+
+            if (next == null && SPIN_NANOS > 0) {
+                next = this.spinForTask();
+            }
 
             if (next == null) {
                 LockSupport.park(this);
@@ -60,6 +75,22 @@ final class SearchHandoff {
         }
     }
 
+    /** Kora: the next search, if one is handed over within the spin, else null (the loop parks). */
+    private Supplier<?> spinForTask() {
+        long end = System.nanoTime() + SPIN_NANOS;
+        Supplier<?> next;
+
+        while ((next = this.task) == null && !this.stopped) {
+            if (System.nanoTime() - end >= 0) {
+                return null;
+            }
+
+            Thread.onSpinWait();
+        }
+
+        return next;
+    }
+
     /** Starts a search on the search thread. The last one must have been joined. */
     void submit(Supplier<?> next) {
         if (!this.done) {
@@ -76,6 +107,14 @@ final class SearchHandoff {
     /** Waits for the search {@link #submit} started and {@return its result} */
     @SuppressWarnings("unchecked")
     <T> T join() {
+        if (!this.done && SPIN_NANOS > 0) {
+            long end = System.nanoTime() + SPIN_NANOS;
+
+            while (!this.done && System.nanoTime() - end < 0) {
+                Thread.onSpinWait();
+            }
+        }
+
         if (!this.done) {
             this.waiter = Thread.currentThread();
 

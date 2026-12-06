@@ -466,5 +466,13 @@ The commits after the import hold every change; in short:
   recording). The key and batch the last lookup or store used are kept in two fields beside the map, which every store
   sets and every clear empties, so a lookup with the renderer's same key object reads them and gets the map's own
   entry. `-Dkora.engine.lastBatch=false`: every lookup through the map, as upstream.
+- **The search hand-off's two threads spin before they park** (the Close prompt's step 8, docs/close/PHASE1.md 11;
+  `render/chunk/lists/SearchHandoff`, `util/KoraFlags.SEARCH_SPIN_NANOS`): the search thread parked between searches and
+  the render thread parked in the join while the search ran, and a parked thread runs again only some tens of
+  microseconds after it's unparked. In `walk-16` the terrain setup (the pass timers' `world.cull`) was 14.5% of the
+  frame with almost none of it running (3 us of Java samples): the render thread waiting for a search the search thread
+  had started late. Each side now spins up to 100 microseconds (`Thread.onSpinWait`) for the field the other writes, then
+  parks as before; none under eight processors, as the particles' threads. `-Dkora.engine.searchSpin=<microseconds>`, 0
+  or false: they park at once, as before.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

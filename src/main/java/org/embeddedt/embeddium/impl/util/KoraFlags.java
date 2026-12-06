@@ -92,6 +92,34 @@ public final class KoraFlags {
      */
     public static final boolean LAST_BATCH = !"false".equals(System.getProperty("kora.engine.lastBatch"));
 
+    /**
+     * How long, in nanoseconds, the terrain search's thread spins for the next search before it parks, and the render
+     * thread for a search's end before it parks (SearchHandoff): a parked thread runs again only some tens of microseconds
+     * after it's unparked, once on each side a frame, which at a few thousand frames a second is about what the render
+     * thread waits for the search (the Close prompt's step 8, docs/close/PHASE1.md 11).
+     * {@code -Dkora.engine.searchSpin=<microseconds>}: 100 by default on eight processors or more, none under eight (as
+     * the particles' threads, where a spinning thread would take a processor the others want); 0 or false parks at once,
+     * as before.
+     */
+    public static final long SEARCH_SPIN_NANOS = searchSpinNanos();
+
+    private static long searchSpinNanos() {
+        String value = System.getProperty("kora.engine.searchSpin");
+        long micros = Runtime.getRuntime().availableProcessors() < 8 ? 0L : 100L;
+
+        if ("false".equals(value)) {
+            micros = 0L;
+        } else if (value != null) {
+            try {
+                micros = Math.max(0L, Math.min(10_000L, Long.parseLong(value.trim())));
+            } catch (NumberFormatException e) {
+                // the default
+            }
+        }
+
+        return micros * 1000L;
+    }
+
     private KoraFlags() {
     }
 }
