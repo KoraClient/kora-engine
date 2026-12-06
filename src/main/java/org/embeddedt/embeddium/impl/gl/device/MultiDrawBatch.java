@@ -66,6 +66,12 @@ public abstract class MultiDrawBatch {
     public abstract void mergeIntoLastCommand(int additionalElementCount);
 
     /**
+     * Kora: the element count of the most recently appended command, merges included, for the merges across sections
+     * (BatchAssembler#writeUnsorted). Only valid when {@code size() > 0}.
+     */
+    public abstract int lastElementCount();
+
+    /**
      * Must be called once assembly of the batch is complete, before the batch is {@link #execute}d for the
      * first time (possibly repeatedly, across frames, if cached).
      */

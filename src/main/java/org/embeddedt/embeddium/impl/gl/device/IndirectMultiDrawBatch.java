@@ -73,6 +73,11 @@ public final class IndirectMultiDrawBatch extends MultiDrawBatch {
     }
 
     @Override
+    public int lastElementCount() {
+        return LWJGL.memGetInt(this.pCommands + ((long) (this.size - 1) * COMMAND_SIZE));
+    }
+
+    @Override
     public void upload(CommandList commandList) {
         commandList.uploadData(this.bufferObject, this.pCommands, (long) this.size * COMMAND_SIZE, GlBufferUsage.STATIC_DRAW);
 

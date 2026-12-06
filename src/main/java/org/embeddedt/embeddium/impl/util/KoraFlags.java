@@ -62,6 +62,36 @@ public final class KoraFlags {
      */
     public static final boolean REUSE_COMPARE = Boolean.getBoolean("kora.reuse.compare");
 
+    /**
+     * The terrain's sub-draws merged across sections where a section's run picks up at the vertex where the previous
+     * command ends, on a renderer without the GPU culler (the 3.3 path): the same primitives in the same order, in fewer
+     * sub-draws of the driver's multi-draw (BatchAssembler; the Close prompt's step 8, docs/close/PHASE1.md 9).
+     * {@code -Dkora.engine.mergeDraws=false}: one command per section run, as upstream.
+     */
+    public static final boolean MERGE_DRAWS = !"false".equals(System.getProperty("kora.engine.mergeDraws"));
+
+    /**
+     * {@code -Dkora.engine.drawStats=true}: the unsorted terrain passes' draws and builds counted, logged once a second
+     * (DrawStats). For the checks only.
+     */
+    public static final boolean DRAW_STATS = Boolean.getBoolean("kora.engine.drawStats");
+
+    /**
+     * The sections' fade-in ages worked out and uploaded for a region only while one of its sections may still be fading
+     * in (a second past vanilla's Chunk Fade time since its newest section loaded), the saturated ages left in place
+     * otherwise: the fragment shader clamps every age at the fade time, so an older section draws as a saturated one does
+     * (DefaultChunkShaderInterface; the Close prompt's step 8, docs/close/PHASE1.md 9).
+     * {@code -Dkora.engine.fadeAges=false}: worked out for 30 seconds after the region's newest section loaded, as before.
+     */
+    public static final boolean FADE_AGES = !"false".equals(System.getProperty("kora.engine.fadeAges"));
+
+    /**
+     * The batch a region's storage last found or stored kept in a field beside the batch cache's map, with its key, so a
+     * frame's lookup with the same key reads the field (SectionRenderDataStorage; the Close prompt's step 8,
+     * docs/close/PHASE1.md 9). {@code -Dkora.engine.lastBatch=false}: every lookup through the map, as upstream.
+     */
+    public static final boolean LAST_BATCH = !"false".equals(System.getProperty("kora.engine.lastBatch"));
+
     private KoraFlags() {
     }
 }

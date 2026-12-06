@@ -7,6 +7,7 @@ import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.ChunkPrimitiveType;
 import org.embeddedt.embeddium.impl.render.chunk.multidraw.CachedBatch;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
@@ -32,6 +33,12 @@ public class SectionRenderDataStorage {
 
     // Views are a small fixed set of sentinels, so the key space is bounded and nothing needs evicting.
     private final Object2ObjectArrayMap<BatchCacheParams, CachedBatch> cachedBatches = new Object2ObjectArrayMap<>(2);
+
+    // Kora: the key a lookup or a store last used and the map's batch for it (KoraFlags.LAST_BATCH): a frame's lookups
+    // with the renderer's same key object read these instead of the map. Every store sets them and every clear empties
+    // them, so they always hold the map's own entry for that key.
+    private @Nullable BatchCacheParams lastParams;
+    private @Nullable CachedBatch lastBatch;
 
     public SectionRenderDataStorage(ChunkPrimitiveType primitiveType, boolean sorted, int verticesPerArenaElement) {
         this.storageStrategy = sorted ? SectionRenderDataUnsafe.Strategy.FULL : SectionRenderDataUnsafe.Strategy.COMPACT;
@@ -159,6 +166,21 @@ public class SectionRenderDataStorage {
     }
 
     public @Nullable CachedBatch getCachedMultiDrawBatch(BatchCacheParams params) {
+        if (KoraFlags.LAST_BATCH) {
+            if (params == this.lastParams) {
+                return this.lastBatch;
+            }
+
+            var batch = this.cachedBatches.get(params);
+
+            if (batch != null) {
+                this.lastParams = params;
+                this.lastBatch = batch;
+            }
+
+            return batch;
+        }
+
         return this.cachedBatches.get(params);
     }
 
@@ -168,9 +190,17 @@ public class SectionRenderDataStorage {
         if (previous != null) {
             previous.delete();
         }
+
+        if (KoraFlags.LAST_BATCH) {
+            this.lastParams = params;
+            this.lastBatch = batch;
+        }
     }
 
     public void invalidateCachedBatches() {
+        this.lastParams = null;
+        this.lastBatch = null;
+
         if (this.cachedBatches.isEmpty()) {
             return;
         }

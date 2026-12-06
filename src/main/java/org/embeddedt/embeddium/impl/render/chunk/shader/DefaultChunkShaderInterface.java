@@ -10,6 +10,7 @@ import org.embeddedt.embeddium.impl.render.chunk.compile.sorting.QuadPrimitiveTy
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchGenerator;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.joml.Matrix4fc;
 import org.taumc.celeritas.lwjgl.MemoryStack;
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -46,6 +47,12 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
 
     private static final long MAX_CHUNK_AGE_NANOS = TimeUnit.MILLISECONDS.toNanos(MAX_CHUNK_AGE);
 
+    // Kora: the margin past the fade-in's time before a region's ages are left saturated (fadingNanos).
+    private static final long FADE_MARGIN_MILLIS = 1000L;
+
+    // Kora: how long after a region's newest section loaded its ages are worked out and uploaded (fadingNanos).
+    private final long fadingNanos;
+
     public DefaultChunkShaderInterface(ShaderBindingContext context, ChunkShaderOptions options, ChunkShaderEnvironment environment) {
         this.uniformModelViewMatrix = context.bindUniform("u_ModelViewMatrix", GlUniformMatrix4f::new);
         this.uniformProjectionMatrix = context.bindUniform("u_ProjectionMatrix", GlUniformMatrix4f::new);
@@ -67,6 +74,30 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
         }
 
         this.components = options.components().stream().map(c -> c.create(context, environment)).toList();
+
+        this.fadingNanos = fadingNanos(options.pass());
+    }
+
+    /**
+     * Kora: the fragment shader fades a section in by {@code clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS)}, so from
+     * the fade's time on every age gives the clamp's bound, exactly, the saturated {@link #MAX_CHUNK_AGE} as much as a
+     * section's own age. Once a region's newest section is a second past it (every age interpolated well past the
+     * bound), its ages can stay saturated (KoraFlags.FADE_AGES); without the fade, or with the switch off, they're worked
+     * out until {@link #MAX_CHUNK_AGE}, as before. The time is the define the pass's programs are compiled with.
+     */
+    private static long fadingNanos(TerrainRenderPass pass) {
+        String fade = pass.extraDefines().get("CHUNK_FADE_IN_DURATION_MS");
+
+        if (!KoraFlags.FADE_AGES || fade == null) {
+            return MAX_CHUNK_AGE_NANOS;
+        }
+
+        try {
+            long millis = Math.max(0L, Long.parseLong(fade.trim()));
+            return TimeUnit.MILLISECONDS.toNanos(Math.min(MAX_CHUNK_AGE, millis + FADE_MARGIN_MILLIS));
+        } catch (NumberFormatException e) {
+            return MAX_CHUNK_AGE_NANOS;
+        }
     }
 
     @Deprecated // the shader interface should not modify pipeline state
@@ -129,9 +160,9 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
 
     /**
      * Kora: as {@link #setSectionAges(long, long[])}, knowing the region's newest load time. When even that section is
-     * older than {@link #MAX_CHUNK_AGE}, every age is that maximum, so the program's array is set to it once and left as
-     * it is for the regions drawn after with the same: in a settled view, nearly all of them. Without this, every region
-     * in every pass worked out and uploaded its 256 ages each frame (twice for the opaque passes with GPU culling).
+     * past fading in ({@link #fadingNanos}), every age draws as the maximum, so the program's array is set to it once and
+     * left as it is for the regions drawn after with the same: in a settled view, nearly all of them. Without this, every
+     * region in every pass worked out and uploaded its 256 ages each frame (twice for the opaque passes with GPU culling).
      */
     @Override
     public void setSectionAges(long timestamp, long[] loadTimes, long newestLoadTime) {
@@ -141,7 +172,7 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
             return;
         }
 
-        if (timestamp - newestLoadTime < MAX_CHUNK_AGE_NANOS) {
+        if (timestamp - newestLoadTime < this.fadingNanos) {
             this.setSectionAges(timestamp, loadTimes);
             return;
         }

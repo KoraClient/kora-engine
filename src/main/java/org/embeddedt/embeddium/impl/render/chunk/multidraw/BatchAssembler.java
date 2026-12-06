@@ -14,6 +14,7 @@ import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.embeddedt.embeddium.impl.util.BitwiseMath;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 
 /**
  * Turns a region's visible section list into a {@link MultiDrawBatch}.
@@ -24,6 +25,14 @@ public final class BatchAssembler {
      * cull masks.
      */
     private static final int MASK_NOT_UNIFORM = -1;
+
+    /**
+     * Kora: the most primitives a command merged across sections may hold ({@link #writeUnsorted}). The shared index
+     * buffer's first growth already holds this many primitives beyond the first batch's largest command
+     * (SharedQuadIndexBuffer#getNextSize), so commands merged up to it never make the buffer grow: it stays the size
+     * upstream's commands give it.
+     */
+    private static final int MERGE_LIMIT_PRIMITIVES = 16384;
 
     private BatchAssembler() {
     }
@@ -37,13 +46,16 @@ public final class BatchAssembler {
      * The returned batch must be uploaded before being used.
      *
      * @param useBlockFaceCulling whether the caller wants face culling; already false for sorted passes
+     * @param mergeSections Kora: whether an unsorted pass's runs may be merged across sections ({@link #writeUnsorted}),
+     *                      for a renderer whose draws read nothing of a command's section (no GPU culler)
      */
     public static MultiDrawBatch fillRegion(RenderRegion region,
                                   SectionRenderDataStorage storage,
                                   ChunkRenderList renderList,
                                   CameraTransform camera,
                                   TerrainRenderPass pass,
-                                  boolean useBlockFaceCulling) {
+                                  boolean useBlockFaceCulling,
+                                  boolean mergeSections) {
         var sections = renderList.getSectionsWithGeometry();
         int sectionCount = renderList.getSectionsWithGeometryCount();
 
@@ -64,10 +76,12 @@ public final class BatchAssembler {
             return batch;
         }
 
+        int mergeLimit = mergeSections ? MERGE_LIMIT_PRIMITIVES * primitiveType.getIndexBufferElementsPerPrimitive() : 0;
+
         if (!useBlockFaceCulling) {
             // Every facing visible everywhere: one run (and command) covering the whole section.
             var batch = createBatch(sectionCount);
-            fillSingleRun(batch, storage, sections, sectionCount, reverse, primitiveType, 0, ModelQuadFacing.COUNT - 1);
+            fillSingleRun(batch, storage, sections, sectionCount, reverse, primitiveType, 0, ModelQuadFacing.COUNT - 1, mergeLimit);
             return batch;
         }
 
@@ -77,7 +91,7 @@ public final class BatchAssembler {
 
         if (uniformMask == MASK_NOT_UNIFORM) {
             var batch = createBatch(sectionCount * ModelQuadFacing.COUNT);
-            fillPerSectionRuns(batch, region, storage, sections, sectionCount, reverse, primitiveType, camera);
+            fillPerSectionRuns(batch, region, storage, sections, sectionCount, reverse, primitiveType, camera, mergeLimit);
             return batch;
         }
 
@@ -91,9 +105,9 @@ public final class BatchAssembler {
         var batch = createBatch(sectionCount * runCount);
         if (runCount == 1) {
             fillSingleRun(batch, storage, sections, sectionCount, reverse, primitiveType,
-                    runFirst(runs, 0), runLast(runs, 0));
+                    runFirst(runs, 0), runLast(runs, 0), mergeLimit);
         } else {
-            fillUniformRuns(batch, storage, sections, sectionCount, reverse, primitiveType, runs, runCount);
+            fillUniformRuns(batch, storage, sections, sectionCount, reverse, primitiveType, runs, runCount, mergeLimit);
         }
         return batch;
     }
@@ -109,9 +123,14 @@ public final class BatchAssembler {
                                                 CameraTransform camera,
                                                 TerrainRenderPass pass,
                                                 boolean useBlockFaceCulling,
+                                                boolean mergeSections,
                                                 CommandList commandList,
                                                 TessellationProvider tessellationProvider) {
-        var batch = fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling);
+        var batch = fillRegion(region, storage, renderList, camera, pass, useBlockFaceCulling, mergeSections);
+
+        if (KoraFlags.DRAW_STATS && !pass.isSorted()) {
+            DrawStats.countBuild(batch, storage.getPrimitiveType());
+        }
 
         GlTessellation tessellation = null;
 
@@ -339,12 +358,13 @@ public final class BatchAssembler {
                                       SectionRenderDataStorage storage,
                                       byte[] sections, int sectionCount, boolean reverse,
                                       ChunkPrimitiveType primitiveType,
-                                      int firstFacing, int lastFacing) {
+                                      int firstFacing, int lastFacing, int mergeLimit) {
         final long pBase = storage.getRowBasePointer();
         final long stride = SectionRenderDataUnsafe.Strategy.COMPACT.getStride();
 
         int cursor = reverse ? sectionCount - 1 : 0;
         final int step = reverse ? -1 : 1;
+        int previousEnd = 0;
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             long pMeshData = pBase + ((sections[cursor] & 0xFF) * stride);
@@ -353,7 +373,9 @@ public final class BatchAssembler {
             int start = SectionRenderDataUnsafe.Strategy.COMPACT.getVertexOffset(pMeshData, firstFacing);
             int end = SectionRenderDataUnsafe.Strategy.COMPACT.getRunVertexEnd(pMeshData, lastFacing, primitiveType);
 
-            batch.appendDrawCommand(start, SectionRenderDataUnsafe.elementsForVertices(end - start, primitiveType), 0L);
+            // Kora: through writeUnsorted, which merges the run into the previous section's command where it picks up
+            // where that one ends (mergeLimit); one command per section otherwise, as upstream appended it.
+            previousEnd = writeUnsorted(batch, start, end, primitiveType, batch.size(), previousEnd, mergeLimit);
         }
     }
 
@@ -364,18 +386,19 @@ public final class BatchAssembler {
                                         SectionRenderDataStorage storage,
                                         byte[] sections, int sectionCount, boolean reverse,
                                         ChunkPrimitiveType primitiveType,
-                                        long runs, int runCount) {
+                                        long runs, int runCount, int mergeLimit) {
         final long pBase = storage.getRowBasePointer();
         final long stride = SectionRenderDataUnsafe.Strategy.COMPACT.getStride();
 
         int cursor = reverse ? sectionCount - 1 : 0;
         final int step = reverse ? -1 : 1;
+        // Kora: the last command's end, kept across sections for the merges across them (writeUnsorted).
+        int previousEnd = 0;
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             long pMeshData = pBase + ((sections[cursor] & 0xFF) * stride);
             batch.setSection(sections[cursor] & 0xFF);
             int sectionStart = batch.size();
-            int previousEnd = 0;
 
             for (int run = 0; run < runCount; run++) {
                 int firstFacing = runFirst(runs, run);
@@ -384,7 +407,7 @@ public final class BatchAssembler {
                 int start = SectionRenderDataUnsafe.Strategy.COMPACT.getVertexOffset(pMeshData, firstFacing);
                 int end = SectionRenderDataUnsafe.Strategy.COMPACT.getRunVertexEnd(pMeshData, lastFacing, primitiveType);
 
-                previousEnd = writeUnsorted(batch, start, end, primitiveType, sectionStart, previousEnd);
+                previousEnd = writeUnsorted(batch, start, end, primitiveType, sectionStart, previousEnd, mergeLimit);
             }
         }
     }
@@ -398,7 +421,7 @@ public final class BatchAssembler {
                                            SectionRenderDataStorage storage,
                                            byte[] sections, int sectionCount, boolean reverse,
                                            ChunkPrimitiveType primitiveType,
-                                           CameraTransform camera) {
+                                           CameraTransform camera, int mergeLimit) {
         final long pBase = storage.getRowBasePointer();
         final long stride = SectionRenderDataUnsafe.Strategy.COMPACT.getStride();
 
@@ -410,6 +433,8 @@ public final class BatchAssembler {
 
         int cursor = reverse ? sectionCount - 1 : 0;
         final int step = reverse ? -1 : 1;
+        // Kora: the last command's end, kept across sections for the merges across them (writeUnsorted).
+        int previousEnd = 0;
 
         for (int i = 0; i < sectionCount; i++, cursor += step) {
             int sectionIndex = sections[cursor] & 0xFF;
@@ -422,7 +447,6 @@ public final class BatchAssembler {
 
             long pMeshData = pBase + (sectionIndex * stride);
             int sectionStart = batch.size();
-            int previousEnd = 0;
 
             // A do-while loop is chosen because UNASSIGNED is always marked as visible by getVisibleFaces, so the mask
             // is never zero and there is always an attempt to emit at least one run.
@@ -433,7 +457,7 @@ public final class BatchAssembler {
                 int start = SectionRenderDataUnsafe.Strategy.COMPACT.getVertexOffset(pMeshData, firstFacing);
                 int end = SectionRenderDataUnsafe.Strategy.COMPACT.getRunVertexEnd(pMeshData, lastFacing, primitiveType);
 
-                previousEnd = writeUnsorted(batch, start, end, primitiveType, sectionStart, previousEnd);
+                previousEnd = writeUnsorted(batch, start, end, primitiveType, sectionStart, previousEnd, mergeLimit);
 
                 // Runs are found in ascending order, so clear all bits below what we just consumed.
                 mask &= -1 << (lastFacing + 1);
@@ -485,9 +509,17 @@ public final class BatchAssembler {
     /**
      * Appends a run to the batch, merging it into the previous command when it picks up exactly where the
      * previous one left off (i.e. the two runs are contiguous and thus part of the same section's geometry).
+     * <p>
+     * Kora: with a {@code mergeLimit} (in elements; 0 for none), a run that picks up where an earlier section's command
+     * ends is merged into that command too, while the command stays within the limit. The vertices carry their section
+     * (the shader reads its translation and fade-in age by the vertex's draw id, and a pulled vertex is found by
+     * {@code gl_VertexID}, which counts the base vertex in), and only the GPU culler reads a command's section, so the
+     * merged command draws the same primitives in the same order, in one sub-draw fewer.
+     *
+     * @param previousEnd the end of the last command written, kept across sections
      */
     private static int writeUnsorted(MultiDrawBatch batch, int baseVertex, int endVertex,
-                                     ChunkPrimitiveType primitiveType, int sectionStart, int previousEnd) {
+                                     ChunkPrimitiveType primitiveType, int sectionStart, int previousEnd, int mergeLimit) {
         int elementCount = SectionRenderDataUnsafe.elementsForVertices(endVertex - baseVertex, primitiveType);
 
         if (elementCount == 0) {
@@ -496,6 +528,13 @@ public final class BatchAssembler {
 
         if (batch.size() > sectionStart && previousEnd == baseVertex) {
             batch.mergeIntoLastCommand(elementCount);
+        } else if (mergeLimit != 0 && previousEnd == baseVertex && batch.size() > 0
+                && batch.lastElementCount() + elementCount <= mergeLimit) {
+            batch.mergeIntoLastCommand(elementCount);
+
+            if (KoraFlags.DRAW_STATS) {
+                DrawStats.merged++;
+            }
         } else {
             batch.appendDrawCommand(baseVertex, elementCount, 0L);
         }

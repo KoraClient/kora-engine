@@ -251,7 +251,8 @@ The commits after the import hold every change; in short:
     camera has stood still for 100 ms (`RenderSectionManager.renderTerrainCulled`), drawing from the CPU's lists while it
     moves.
   - Changed: `DirectMultiDrawBatch` keeps each command's section (`pSection`, set by `BatchAssembler` through
-    `MultiDrawBatch.setSection`; a merged command never spans two sections); `DrawCommandList` and `GLRenderDevice`
+    `MultiDrawBatch.setSection`; with the GPU culler a merged command never spans two sections: the merges across
+    sections, below, are made only without it); `DrawCommandList` and `GLRenderDevice`
     (`multiDrawElementsIndirectCount`, 4.6's entry point or the extension's); `DefaultChunkRenderer`
     (`renderTerrainCulled`, `drawSecondPhase` and `drawLaterPasses` record and draw the frame's items, set up per pass
     as `render` does); `RenderSectionManager.renderTerrainCulled` and `drawRecordedPasses`;
@@ -437,5 +438,33 @@ The commits after the import hold every change; in short:
   `RenderRegionManager.nextStaging`, `util/KoraFlags.KEEP_STAGING`): upstream made the uploads' 16 MB mapped staging
   buffer with every renderer and deleted it with it; the world renderer makes one at its world's first renderer and
   hands it to every renderer until the world goes (a disconnect). `-Dkora.engine.keepStaging=false` gives upstream's way.
+- **The terrain's sub-draws merged across sections** (the Close prompt's step 8, docs/close/PHASE1.md 9;
+  `render/chunk/multidraw/BatchAssembler`, `util/KoraFlags.MERGE_DRAWS`): on a renderer without the GPU culler (the 3.3
+  path, or `-Dkora.engine.gpuCulling=false`), an unsorted pass's run that picks up at the vertex where the previous
+  command ends is merged into it even when that command began in an earlier section (upstream merged a section's own
+  runs only), while the command holds at most 16,384 primitives, which the shared index buffer's first growth already
+  holds, so it never grows for them. The vertices carry their section (the shader reads its translation and fade-in age
+  by the vertex's draw id; a pulled vertex is found by `gl_VertexID`, which counts the base vertex in), so the merged
+  command draws the same primitives in the same order, in fewer sub-draws of the driver's `glMultiDrawElementsBaseVertex`.
+  `fillSingleRun` goes through `writeUnsorted` too, and the last command's end is kept across sections; new
+  `MultiDrawBatch.lastElementCount`; `DefaultChunkRenderer.getRegionBatch` asks for the merges where `gpuCuller` is null.
+  `-Dkora.engine.mergeDraws=false`: a section's runs only, as upstream. For the checks,
+  `-Dkora.engine.drawStats=true` (`util/KoraFlags.DRAW_STATS`, new `render/chunk/multidraw/DrawStats`) logs once a
+  second the unsorted passes' multi-draws and sub-draws as `DefaultChunkRenderer.render` draws them, and of the batches
+  built, their sub-draws, those without the merges, and those if every adjacent command were merged in buffer order.
+- **The sections' fade-in ages left saturated once the fade is over** (the Close prompt's step 8, docs/close/PHASE1.md
+  9; `render/chunk/shader/DefaultChunkShaderInterface`, `util/KoraFlags.FADE_AGES`): every region drawn in every pass
+  worked out and uploaded its 256 sections' ages (`celeritas_ChunkAges`) until its newest section was 30 seconds old;
+  in a moving view, where sections keep loading, nearly every region did, twice for the opaque passes with GPU culling
+  (29 us a frame of `fly-32`'s render thread). The fragment shader fades by `clamp(v_ChunkAgeMs, 0,
+  CHUNK_FADE_IN_DURATION_MS)`, so past the fade's time every age gives the clamp's bound exactly: once a region's newest
+  section is a second past the fade time its pass compiles with, it gets the saturated ages, set once for the regions
+  drawn after it with the same, as upstream's 30 seconds did. `-Dkora.engine.fadeAges=false`: 30 seconds, as before.
+- **A region's last batch kept in a field** (the Close prompt's step 8, docs/close/PHASE1.md 9;
+  `render/chunk/data/SectionRenderDataStorage`, `util/KoraFlags.LAST_BATCH`): every region in every pass looked its
+  cached batch up in the storage's map every frame (13 us a frame of `fly-32`, 7.7 of `terrain-32`, in the GPU culler's
+  recording). The key and batch the last lookup or store used are kept in two fields beside the map, which every store
+  sets and every clear empties, so a lookup with the renderer's same key object reads them and gets the map's own
+  entry. `-Dkora.engine.lastBatch=false`: every lookup through the map, as upstream.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

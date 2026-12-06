@@ -19,6 +19,7 @@ import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderListIterable;
 import org.embeddedt.embeddium.impl.render.chunk.lists.ChunkRenderList;
 import org.embeddedt.embeddium.impl.render.chunk.multidraw.BatchAssembler;
 import org.embeddedt.embeddium.impl.render.chunk.multidraw.CachedBatch;
+import org.embeddedt.embeddium.impl.render.chunk.multidraw.DrawStats;
 import org.embeddedt.embeddium.impl.render.chunk.region.RenderRegion;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderInterface;
 import org.embeddedt.embeddium.impl.render.chunk.shader.ChunkShaderTextureSlot;
@@ -26,6 +27,7 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.TerrainRenderPass;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexLayout;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.VertexFetchMode;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.lwjgl.opengl.GL13;
 
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -537,6 +539,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
                     setModelMatrixUniforms(shader, region, camera);
                     shader.setSectionAges(timestamp, region.getSectionLoadTimes(), region.getNewestSectionLoadTime());
                     batch.execute(commandList, cached.getTessellation(), primitiveType);
+
+                    if (KoraFlags.DRAW_STATS && !renderPass.isSorted()) {
+                        DrawStats.countDraw(batch.size());
+                    }
                 }
             }
 
@@ -565,8 +571,10 @@ public abstract class DefaultChunkRenderer extends ShaderChunkRenderer {
 
         if (cached == null || !cached.isValidFor(renderList.getSectionsWithGeometry(), renderList.getSectionsWithGeometryCount(),
                 occlusionCamera.intX, occlusionCamera.intY, occlusionCamera.intZ)) {
+            // Kora: runs merged across sections only where no GPU culler reads each command's section (BatchAssembler).
+            // A renderer's batches are its own: its regions' storages are made and deleted with it (RenderSectionManager).
             cached = BatchAssembler.createCachedBatch(region, storage, renderList, occlusionCamera, renderPass,
-                    useBlockFaceCulling, commandList, this.tessellationProvider);
+                    useBlockFaceCulling, KoraFlags.MERGE_DRAWS && this.gpuCuller == null, commandList, this.tessellationProvider);
 
             storage.storeCachedMultiDrawBatch(cacheParams, cached);
             this.batchesChangedSinceTest = true;

@@ -89,6 +89,11 @@ public final class DirectMultiDrawBatch extends MultiDrawBatch {
     }
 
     @Override
+    public int lastElementCount() {
+        return LWJGL.memGetInt(this.pElementCount + ((long) (this.size - 1) << 2));
+    }
+
+    @Override
     public void upload(CommandList commandList) {
         // no-op: the GL call reads these arrays directly out of CPU memory
     }
