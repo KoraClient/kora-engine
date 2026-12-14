@@ -66,9 +66,11 @@ public final class KoraFlags {
      * The terrain's sub-draws merged across sections where a section's run picks up at the vertex where the previous
      * command ends, on a renderer without the GPU culler (the 3.3 path): the same primitives in the same order, in fewer
      * sub-draws of the driver's multi-draw (BatchAssembler; the Close prompt's step 8, docs/close/PHASE1.md 9).
-     * {@code -Dkora.engine.mergeDraws=false}: one command per section run, as upstream.
+     * {@code -Dkora.engine.mergeDraws=true}; off by default, one command per section run as upstream, since window 5's
+     * shot check failed (on the switch's own launch) and its count found at most 0.13% of the sub-draws merged
+     * (docs/close/PHASE1.md 18.6).
      */
-    public static final boolean MERGE_DRAWS = !"false".equals(System.getProperty("kora.engine.mergeDraws"));
+    public static final boolean MERGE_DRAWS = Boolean.getBoolean("kora.engine.mergeDraws");
 
     /**
      * {@code -Dkora.engine.drawStats=true}: the unsorted terrain passes' draws and builds counted, logged once a second

@@ -448,7 +448,9 @@ The commits after the import hold every change; in short:
   command draws the same primitives in the same order, in fewer sub-draws of the driver's `glMultiDrawElementsBaseVertex`.
   `fillSingleRun` goes through `writeUnsorted` too, and the last command's end is kept across sections; new
   `MultiDrawBatch.lastElementCount`; `DefaultChunkRenderer.getRegionBatch` asks for the merges where `gpuCuller` is null.
-  `-Dkora.engine.mergeDraws=false`: a section's runs only, as upstream. For the checks,
+  Off by default since the Close prompt's window 5 (docs/close/PHASE1.md 18.6: its shot check failed, on the switch's
+  own launch, and the merges were at most 0.13% of the sub-draws), so a section's runs only, as upstream;
+  `-Dkora.engine.mergeDraws=true` turns it on. For the checks,
   `-Dkora.engine.drawStats=true` (`util/KoraFlags.DRAW_STATS`, new `render/chunk/multidraw/DrawStats`) logs once a
   second the unsorted passes' multi-draws and sub-draws as `DefaultChunkRenderer.render` draws them, and of the batches
   built, their sub-draws, those without the merges, and those if every adjacent command were merged in buffer order.
