@@ -152,6 +152,19 @@ public final class KoraFlags {
      */
     public static final boolean VANILLA_FLUID = !"false".equals(System.getProperty("kora.engine.vanillaFluid"));
 
+    /**
+     * The block atlas sampled as 1.21.11's terrain.fsh samples it, in the programs drawing vanilla's look (compiled with
+     * KORA_VANILLA_SAMPLING; not a shader pack's): its RGSS reads each of its four taps from the two levels around its
+     * level of detail and blends them in the shader, and its nearest filter has no limit on its footprint. Upstream read
+     * each tap once at a fractional level, the sampler blending the two at the texture unit's precision, the level worked
+     * out in another order, and its nearest texel's read shortened a footprint longer than the padding: with RGSS on (the
+     * frozen shots' Texture Filtering), every shot was a level apart from vanilla's on thousands of pixels of far
+     * terrain, and a leaf's alpha crossed the cutout's threshold on the other side on some (window 6's V,
+     * docs/close/PHASE1.md 19).
+     * {@code -Dkora.engine.vanillaSampling=false}: upstream's.
+     */
+    public static final boolean VANILLA_SAMPLING = !"false".equals(System.getProperty("kora.engine.vanillaSampling"));
+
     private static long searchSpinNanos() {
         String value = System.getProperty("kora.engine.searchSpin");
         long micros = Runtime.getRuntime().availableProcessors() < 8 ? 0L : 100L;

@@ -519,5 +519,19 @@ The commits after the import hold every change; in short:
   `(s + 1) - 0.001` can land a last bit away. Each is vanilla's now: the top face's order, the sides' order with their
   back faces in reverse, and vanilla's sum. Kora had already left out upstream's other choice of diagonal, by the
   corners' light (`BlockRenderer`'s reorienting). `-Dkora.engine.vanillaFluid=false`: upstream's quads.
+- **The atlas is sampled as vanilla samples it** (the Close prompt's section 3, docs/close/PHASE1.md 19;
+  `shaders/include/terrain_sampling.glsl`, `render/chunk/shader/ChunkShaderOptions`, `util/KoraFlags.VANILLA_SAMPLING`):
+  with Texture Filtering at RGSS or Nearest, upstream's emulated filters worked their own way to vanilla's look. Its RGSS
+  took each of its four taps once at the fractional level of detail, so the hardware blended the two levels with its own
+  few bits of fraction, where vanilla's `terrain.fsh` (`sampleRGSS`) takes four taps from each of the two whole levels
+  with `textureLod` and mixes them in floats; upstream worked the level and the blend toward the nearest texel out in
+  another order, and its nearest texel's read shortened a footprint longer than the sprite's padding (Kora builds the
+  padded variant, `TerrainSampling.Padded`, which clamps no tap). On far, shrunken terrain a channel landed a level apart
+  on a share of the pixels, and a cutout texel's alpha could fall on the other side of the test (a leaf's pixel against
+  the sky). `KORA_VANILLA_SAMPLING` compiles vanilla's two functions in, their arithmetic in vanilla's order, with two
+  exact shortcuts: the nearest texel alone where the blend toward the filtered color is 0 (near terrain, as vanilla's
+  `mix` with 0 gives), and one level alone where the two levels' mix is 0. The cost is the second level's four taps where
+  terrain is shrunk between two levels (upstream's one fetch per tap blended them in the hardware).
+  `-Dkora.engine.vanillaSampling=false`: upstream's sampling.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

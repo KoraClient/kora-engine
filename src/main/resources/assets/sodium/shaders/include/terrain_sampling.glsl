@@ -161,11 +161,109 @@ vec4 _sample_rgss(sampler2D tex, vec2 uv, vec2 du, vec2 dv, vec2 texelScreenSize
     return mix(nearestColor, rgssColor, blendFactor);
 }
 
+#ifdef KORA_VANILLA_SAMPLING
+// Kora: the atlas sampled as 1.21.11's terrain.fsh samples it (KoraFlags.VANILLA_SAMPLING), its arithmetic in its order.
+// pixelSize is one over the atlas's size at level 0, which vanilla reads from its ChunkSection.TextureSize: here from
+// the bound texture's. RGSS reads each of its four taps from the two levels around its level of detail and blends them
+// here; upstream read each tap once at a fractional level (the sampler's own blend, at the texture unit's precision)
+// and worked that level out in another order: a level apart from vanilla's colors on far terrain. The nearest filter
+// has no limit on its footprint, as vanilla's has none (upstream's shortened one longer than the padding).
+vec4 _vanilla_sample_nearest_grad(sampler2D tex, vec2 uv, vec2 pixelSize, vec2 du, vec2 dv, vec2 texelScreenSize) {
+    vec2 uvTexelCoords = uv / pixelSize;
+    vec2 texelCenter = round(uvTexelCoords) - 0.5f;
+    vec2 texelOffset = uvTexelCoords - texelCenter;
+
+    texelOffset = (texelOffset - 0.5f) * pixelSize / texelScreenSize + 0.5f;
+    texelOffset = clamp(texelOffset, 0.0f, 1.0f);
+
+    uv = (texelCenter + texelOffset) * pixelSize;
+    return textureGrad(tex, uv, du, dv);
+}
+
+vec4 _vanilla_sample_nearest(sampler2D tex, vec2 uv, vec2 pixelSize) {
+    vec2 du = dFdx(uv);
+    vec2 dv = dFdy(uv);
+    vec2 texelScreenSize = sqrt(du * du + dv * dv);
+    return _vanilla_sample_nearest_grad(tex, uv, pixelSize, du, dv, texelScreenSize);
+}
+
+vec4 _vanilla_sample_rgss(sampler2D tex, vec2 uv, vec2 pixelSize) {
+    vec2 du = dFdx(uv);
+    vec2 dv = dFdy(uv);
+
+    vec2 texelScreenSize = sqrt(du * du + dv * dv);
+    float maxTexelSize = max(texelScreenSize.x, texelScreenSize.y);
+
+    float minPixelSize = min(pixelSize.x, pixelSize.y);
+
+    float transitionStart = minPixelSize * 1.0;
+    float transitionEnd = minPixelSize * 2.0;
+    float blendFactor = smoothstep(transitionStart, transitionEnd, maxTexelSize);
+
+    vec4 nearestColor = _vanilla_sample_nearest_grad(tex, uv, pixelSize, du, dv, texelScreenSize);
+
+    // Where the blend takes none of the supersampled color (a texel at least a pixel wide), vanilla's mix gives the
+    // nearest color to the bit, n + (r - n) * 0.0 as much as n * 1.0 + r * 0.0, so the eight reads are left out.
+    if (blendFactor == 0.0) {
+        return nearestColor;
+    }
+
+    float duLength = length(du);
+    float dvLength = length(dv);
+    float minDerivative = min(duLength, dvLength);
+    float maxDerivative = max(duLength, dvLength);
+
+    float effectiveDerivative = sqrt(minDerivative * maxDerivative);
+
+    float mipLevelExact = max(0.0, log2(effectiveDerivative / minPixelSize));
+
+    float mipLevelLow = floor(mipLevelExact);
+    float mipLevelHigh = mipLevelLow + 1.0;
+    float mipBlend = fract(mipLevelExact);
+
+    const vec2 offsets[4] = vec2[](
+            vec2(0.125, 0.375),
+            vec2(-0.125, -0.375),
+            vec2(0.375, -0.125),
+            vec2(-0.375, 0.125));
+
+    vec4 rgssColorLow = vec4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        rgssColorLow += textureLod(tex, uv + offsets[i] * pixelSize, mipLevelLow);
+    }
+    rgssColorLow *= 0.25;
+
+    // At a whole level (the fraction 0.0: a footprint under a texel, by its geometric mean), the levels' mix is the
+    // lower one's color to the bit, as above, so the coarser level's four reads are left out too.
+    vec4 rgssColor = rgssColorLow;
+    if (mipBlend != 0.0) {
+        vec4 rgssColorHigh = vec4(0.0);
+        for (int i = 0; i < 4; ++i) {
+            rgssColorHigh += textureLod(tex, uv + offsets[i] * pixelSize, mipLevelHigh);
+        }
+        rgssColorHigh *= 0.25;
+
+        rgssColor = mix(rgssColorLow, rgssColorHigh, mipBlend);
+    }
+
+    return mix(nearestColor, rgssColor, blendFactor);
+}
+#endif
+
 #endif
 
 // Samples the block atlas, offsetting the selected mip level by bias like texture(tex, uv, bias) does.
 vec4 _sample_terrain(sampler2D tex, vec2 uv, float bias) {
 #if defined(CELERITAS_TEX_FILTER_NEAREST_EMULATED) || defined(CELERITAS_TEX_FILTER_RGSS)
+#ifdef KORA_VANILLA_SAMPLING
+    // Kora: vanilla's sampling, its pixel size 1.0f / TextureSize; bias is 0 here, every material of 1.21.11's layers
+    // being mipped (PostmodernRenderPassConfigurationBuilder), as vanilla samples the whole atlas in each.
+#ifdef CELERITAS_TEX_FILTER_RGSS
+    return _vanilla_sample_rgss(tex, uv, 1.0f / vec2(textureSize(tex, 0)));
+#else
+    return _vanilla_sample_nearest(tex, uv, 1.0f / vec2(textureSize(tex, 0)));
+#endif
+#else
     vec2 du = dFdx(uv);
     vec2 dv = dFdy(uv);
     vec2 texelScreenSize = sqrt(du * du + dv * dv);
@@ -179,6 +277,7 @@ vec4 _sample_terrain(sampler2D tex, vec2 uv, float bias) {
     return _sample_rgss(tex, uv, du, dv, texelScreenSize, bias, biasScale);
 #else
     return _sample_nearest(tex, uv, du * biasScale, dv * biasScale, texelScreenSize);
+#endif
 #endif
 #else
     return texture(tex, uv, bias);

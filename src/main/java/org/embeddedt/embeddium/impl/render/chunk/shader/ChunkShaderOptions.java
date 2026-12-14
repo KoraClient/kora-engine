@@ -35,6 +35,11 @@ public record ChunkShaderOptions(List<ChunkShaderComponent.Factory<?>> component
             constants.add("KORA_VANILLA_TRANSFORM");
         }
 
+        // Kora: vanilla's sampling of the atlas (KoraFlags.VANILLA_SAMPLING); only the emulated filters read it
+        if (KoraFlags.VANILLA_SAMPLING) {
+            constants.add("KORA_VANILLA_SAMPLING");
+        }
+
         this.sampling.addDefines(constants);
 
         var vertexType = pass.vertexType();
