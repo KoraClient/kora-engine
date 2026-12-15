@@ -1412,6 +1412,14 @@ public abstract class RenderSectionManager {
 
     }
 
+    /**
+     * Kora: a change to section (x, y, z), where the engine has no section yet: its column, or one beside it, has no
+     * blocks or light so far (ChunkTracker), though a neighbor's build may have copied it (KoraFlags#FRESH_COPIES).
+     */
+    protected void untrackedSectionChanged(int x, int y, int z) {
+
+    }
+
     protected void scheduleSectionForRebuild(int x, int y, int z, boolean important) {
         RenderSection section = this.sectionByPosition.get(PositionUtil.packSection(x, y, z));
 
@@ -1453,6 +1461,8 @@ public abstract class RenderSectionManager {
                     this.markGraphDirty();
                 }
             }
+        } else {
+            this.untrackedSectionChanged(x, y, z);
         }
     }
 

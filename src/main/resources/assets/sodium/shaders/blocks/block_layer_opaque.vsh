@@ -23,13 +23,22 @@ out vec4 v_RdhFactor;
 out vec2 v_QuadCoord;
 out vec2 v_TexCoord;
 
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
+#if defined(KORA_VANILLA_ORDER) && defined(USE_FOG_POSTMODERN)
+// Kora: the section's visibility, one value for the draw as vanilla's ChunkVisibility (KoraFlags.VANILLA_ORDER)
+flat out float v_ChunkVisibility;
+#elif defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
 out float v_ChunkAgeMs;
 #endif
 
 out float v_MaterialMipBias;
 #ifdef USE_FRAGMENT_DISCARD
+#ifdef KORA_VANILLA_ORDER
+// Kora: the cutout's threshold exactly the material's, as vanilla's ALPHA_CUTOUT (interpolated, it could land a last
+// bit off it)
+flat out float v_MaterialAlphaCutoff;
+#else
 out float v_MaterialAlphaCutoff;
+#endif
 #endif
 
 #if defined(USE_FOG_POSTMODERN)
@@ -90,7 +99,15 @@ void main() {
 #ifdef USE_FRAGMENT_DISCARD
     v_MaterialAlphaCutoff = _material_alpha_cutoff(_material_params);
 #endif
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
+#if defined(KORA_VANILLA_ORDER) && defined(USE_FOG_POSTMODERN)
+#if defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
+    // Kora: exactly 1 once faded in, as vanilla's clamped visibility; vanilla mixes by it even then
+    float age = celeritas_ChunkAges[_draw_id];
+    v_ChunkVisibility = age >= float(CHUNK_FADE_IN_DURATION_MS) ? 1.0 : max(age, 0.0) / float(CHUNK_FADE_IN_DURATION_MS);
+#else
+    v_ChunkVisibility = 1.0;
+#endif
+#elif defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
     v_ChunkAgeMs = celeritas_ChunkAges[_draw_id];
 #endif
 }

@@ -148,7 +148,7 @@ public class SmoothLightPipeline implements LightPipeline {
             float[] weights = this.weights;
 
             if (bounds) {
-                vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+                this.vanillaCornerWeights(neighborInfo, quad, dir, i, partial, weights);
             } else {
                 // Clamp the vertex positions to the block's boundaries to prevent weird errors in lighting
                 float cx = clamp(quad.getX(i));
@@ -183,7 +183,7 @@ public class SmoothLightPipeline implements LightPipeline {
             float[] weights = this.weights;
 
             if (bounds) {
-                vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+                this.vanillaCornerWeights(neighborInfo, quad, dir, i, partial, weights);
             } else {
                 neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
             }
@@ -204,10 +204,29 @@ public class SmoothLightPipeline implements LightPipeline {
     }
 
     /**
-     * Kora: vanilla's {@code facePartial} ({@code ModelBlockRenderer.calculateShape}): whether the quad's bounds, not
-     * clamped to the block, stop short of the block's edges on either axis across its direction.
+     * Kora: the corner of a face's bounds at which vanilla's {@code ModelBlockRenderer} weights each vertex, by the
+     * vertex's index (KoraFlags.VANILLA_CORNERS): FaceInfo's order, which its AdjacencyInfo's weights and its
+     * AmbientVertexRemap follow. Four to a facing, in ModelQuadFacing's order; in each, 1 for the bounds' greatest x, 2
+     * for their greatest y, 4 for their greatest z, their least otherwise.
      */
-    private static boolean isVanillaPartial(ModelQuadView quad, ModelQuadFacing dir) {
+    private static final byte[] VANILLA_CORNERS = {
+            7, 5, 1, 3, // POS_X (east)
+            2, 6, 7, 3, // POS_Y (up)
+            6, 4, 5, 7, // POS_Z (south)
+            2, 0, 4, 6, // NEG_X (west)
+            4, 0, 1, 5, // NEG_Y (down)
+            3, 1, 0, 2, // NEG_Z (north)
+    };
+
+    // Kora: the quad's bounds, not clamped to the block (vanilla's faceShape), as isVanillaPartial last found them
+    private float boundsMinX, boundsMinY, boundsMinZ, boundsMaxX, boundsMaxY, boundsMaxZ;
+
+    /**
+     * Kora: vanilla's {@code facePartial} ({@code ModelBlockRenderer.calculateShape}): whether the quad's bounds, not
+     * clamped to the block, stop short of the block's edges on either axis across its direction. Keeps the bounds for
+     * vanillaCornerWeights.
+     */
+    private boolean isVanillaPartial(ModelQuadView quad, ModelQuadFacing dir) {
         float minX = 32.0f, minY = 32.0f, minZ = 32.0f;
         float maxX = -32.0f, maxY = -32.0f, maxZ = -32.0f;
 
@@ -220,6 +239,13 @@ public class SmoothLightPipeline implements LightPipeline {
             maxZ = Math.max(maxZ, quad.getZ(i));
         }
 
+        this.boundsMinX = minX;
+        this.boundsMinY = minY;
+        this.boundsMinZ = minZ;
+        this.boundsMaxX = maxX;
+        this.boundsMaxY = maxY;
+        this.boundsMaxZ = maxZ;
+
         return switch (dir) {
             case NEG_Y, POS_Y -> minX >= 1.0E-4F || minZ >= 1.0E-4F || maxX <= 0.9999F || maxZ <= 0.9999F;
             case NEG_Z, POS_Z -> minX >= 1.0E-4F || minY >= 1.0E-4F || maxX <= 0.9999F || maxY <= 0.9999F;
@@ -229,19 +255,41 @@ public class SmoothLightPipeline implements LightPipeline {
     }
 
     /**
-     * Kora: a vertex's corner weights as vanilla's {@code faceShape} gives them: on a partial face, where the vertex lies,
-     * past the block's edges too (vanilla's weights there go below 0 or past 1, and the result is clamped after); on a face
-     * that reaches every edge, the corner's own, as vanilla maps the corners' values onto it unweighted.
+     * Kora: a vertex's corner weights as vanilla's {@code faceShape} gives them, the quad's bounds read by
+     * isVanillaPartial first. On a partial face, the weights of the corner of its bounds that vanilla gives the vertex's
+     * index (VANILLA_CORNERS), past the block's edges too (vanilla's weights there go below 0 or past 1, and the result is
+     * clamped after); on a face that reaches every edge, that corner of the block's face, whose values vanilla maps onto
+     * the vertex unweighted. A vertex lies elsewhere only on a rotated element's face, which FaceBakery doesn't wind: a
+     * lectern board's sides, turned in their own plane, and its top on a lectern turned east, south or west.
+     * {@code -Dkora.engine.vanillaCorners=false}: where the vertex lies, as window 8's build had it.
      */
-    private static void vanillaCornerWeights(AoNeighborInfo neighborInfo, ModelQuadView quad, int i, boolean partial, float[] weights) {
-        float cx = quad.getX(i);
-        float cy = quad.getY(i);
-        float cz = quad.getZ(i);
+    private void vanillaCornerWeights(AoNeighborInfo neighborInfo, ModelQuadView quad, ModelQuadFacing dir, int i, boolean partial, float[] weights) {
+        float cx;
+        float cy;
+        float cz;
 
-        if (!partial) {
-            cx = Math.round(clamp(cx));
-            cy = Math.round(clamp(cy));
-            cz = Math.round(clamp(cz));
+        if (KoraFlags.VANILLA_CORNERS && dir.isDirection()) {
+            int corner = VANILLA_CORNERS[dir.ordinal() * 4 + i];
+
+            if (partial) {
+                cx = (corner & 1) != 0 ? this.boundsMaxX : this.boundsMinX;
+                cy = (corner & 2) != 0 ? this.boundsMaxY : this.boundsMinY;
+                cz = (corner & 4) != 0 ? this.boundsMaxZ : this.boundsMinZ;
+            } else {
+                cx = (corner & 1) != 0 ? 1.0f : 0.0f;
+                cy = (corner & 2) != 0 ? 1.0f : 0.0f;
+                cz = (corner & 4) != 0 ? 1.0f : 0.0f;
+            }
+        } else {
+            cx = quad.getX(i);
+            cy = quad.getY(i);
+            cz = quad.getZ(i);
+
+            if (!partial) {
+                cx = Math.round(clamp(cx));
+                cy = Math.round(clamp(cy));
+                cz = Math.round(clamp(cz));
+            }
         }
 
         neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
@@ -277,10 +325,11 @@ public class SmoothLightPipeline implements LightPipeline {
      * Kora: a quad whose normal lies along no axis (a rotated element's face: a lectern's top board) lit as vanilla's
      * {@code ModelBlockRenderer} lights it (KoraFlags.VANILLA_ROTATED): by its own direction, the axis nearest its normal
      * (vanilla's {@code BakedQuad.direction()}, the light face), from the block's own plane, since vanilla's
-     * {@code faceCubic} needs the quad flat along that axis, which a rotated quad never is, and each vertex weighted by
-     * where it lies across the face, which is where vanilla's {@code faceShape} puts it (the quad's bounds, not clamped
-     * to the block: a rotated rectangle's corners project onto them), the result clamped as vanilla clamps it; a face
-     * whose bounds reach the block's edges (vanilla's {@code facePartial} false) takes its corners' values as they are.
+     * {@code faceCubic} needs the quad flat along that axis, which a rotated quad never is, and each vertex weighted at
+     * the corner of the quad's bounds (not clamped to the block) that vanilla's {@code faceShape} gives its index
+     * (vanillaCornerWeights; a face turned about an axis across its light face projects its corners onto those), the
+     * result clamped as vanilla clamps it; a face whose bounds reach the block's edges (vanilla's {@code facePartial}
+     * false) takes its corners' values as they are.
      * Upstream blended the occlusion of every axis its normal has a part of, a quarter of the result the brightest, which
      * lit the frozen shots' lecterns up to 9 levels brighter than vanilla's (window 7's A, docs/close/PHASE1.md 20).
      */
@@ -289,7 +338,7 @@ public class SmoothLightPipeline implements LightPipeline {
 
         for (int i = 0; i < 4; i++) {
             float[] weights = this.weights;
-            vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+            this.vanillaCornerWeights(neighborInfo, quad, dir, i, partial, weights);
             this.applyAlignedPartialFaceVertex(x, y, z, dir, weights, false);
 
             out.br[i] = clamp(lastAo);

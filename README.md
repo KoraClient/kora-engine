@@ -562,5 +562,48 @@ The commits after the import hold every change; in short:
   now for the aligned partial faces and the faces not parallel to their block's; which block's light such a face takes
   is decided as before (vanilla's `faceCubic`). The frozen shots' piston arms were 2 to 3 levels darker than vanilla's.
   `-Dkora.engine.vanillaBounds=false`: upstream's clamp.
+- **Each vertex weighted at its index's corner of the bounds, as vanilla weights it** (the Close prompt's section 3,
+  docs/close/PHASE1.md 22; `model/light/smooth/SmoothLightPipeline`, `util/KoraFlags.VANILLA_CORNERS`): vanilla's
+  `AmbientOcclusionRenderStorage.calculate` doesn't weight a vertex where it lies. It weights vertex `i` of a face at
+  the corner of the quad's bounds that `FaceInfo` names for that index (for UP, `i` = 0 to 3 at min x and min z, min x
+  and max z, max x and max z, max x and min z), and gives a full face's vertex `i` that corner of the block. For a face
+  whose vertices are the corners of its bounds in that order, the two are the same point; for two of a lectern's board's
+  faces they aren't. The board, turned 22.5 degrees about x, has side faces whose vertices lie on their bounds' edges,
+  not at their corners. And `FaceBakery` winds no face of an element with a rotation of its own into `FaceInfo`'s order
+  (`recalculateWinding`), so on a lectern turned east, south or west the blockstate's turn leaves the board's top and
+  underside with each vertex at another corner than its index names. Window 8's frozen shots left both 2 levels from
+  vanilla's. The engine weights each vertex at that corner now, for the aligned partial faces, the faces not parallel to
+  their block's and the rotated ones, with VANILLA_BOUNDS and VANILLA_ROTATED. `-Dkora.engine.vanillaCorners=false`:
+  each vertex where it lies, as window 8 had it.
+- **A section's copy goes with any change to it** (the Close prompt's section 3, docs/close/PHASE1.md 22;
+  `render/chunk/RenderSectionManager`, `modern/render/chunk/ModernRenderSectionManager`,
+  `world/cloned/ClonedChunkSectionCache`, `util/KoraFlags.FRESH_COPIES`): the builders read a section's neighbors from
+  copies kept in `ClonedChunkSectionCache`, and a copy was dropped only through a section of the engine's, as its
+  blocks or light changed. A column gets its sections only once it and its eight neighbors hold blocks and light
+  (`ChunkTracker`), but a neighbor that has them copies it as its own build reads it: a block placed or light changed
+  there in between reached `scheduleSectionForRebuild`, found no section and left the copy, which every later build
+  beside it read for as long as builds kept reading it. The section beside it then showed the old blocks' occlusion or
+  light until its next change; vanilla copies the sections anew for each frame's builds. The frozen shots' `frames`
+  puts its stone blocks up while the garden loads after `hidden`, and in 4 of about 71 of Kora's launches the middle
+  block's face lacked its neighbor's occlusion, a quarter brighter at its edge (none of vanilla's). Such a change now
+  drops the copy too (`untrackedSectionChanged`); the next build that reads it copies it again.
+  `-Dkora.engine.freshCopies=false`: the copy kept, as upstream; `-Dkora.engine.freshCopies.debug=true` logs once a
+  second those changes and how many found a copy (`world/cloned/FreshCopies`).
+- **The terrain's fragment arithmetic in vanilla's order** (the Close prompt's section 3, docs/close/PHASE1.md 22.4;
+  `shaders/blocks/block_layer_opaque.vsh` and `.fsh`, `render/chunk/shader/ChunkShaderOptions`,
+  `util/KoraFlags.VANILLA_ORDER`): upstream's fragment shader tests the cutout on the sample's alpha, multiplies by the
+  vertex color, mixes the three color channels toward the fog's color by the section's visibility, worked out at every
+  fragment from its interpolated age (`clamp(age, 0, duration) / duration`), then applies the fog. Vanilla's
+  `terrain.fsh` multiplies the sample by the vertex color, mixes all four channels with the fog's color (its alpha the
+  color's) by `ChunkVisibility`, a uniform exactly 1 once a section has faded in, tests the cutout on that color's
+  alpha against the material's constant, then applies the fog. Drawn side by side from the same inputs in a hidden
+  context (`tools/close/TerrainCheck.java`), the two programs' inputs and every step before the fade were the same to
+  the bit, and the color after it a last bit apart at nearly every pixel: NVIDIA's compiler folded the division into
+  the mix, and vanilla's mix by exactly 1 isn't exact either, but rounds its own way. After the 8-bit rounding, up to 13
+  pixels a view were a level apart, and one leaf texel fell on the other side of the cutout test, the threshold
+  interpolated from three equal values a last bit under 0.5. `KORA_VANILLA_ORDER` compiles `terrain.fsh`'s arithmetic
+  in its order, with the visibility a flat value from the vertex shader (exactly 1 once the section's age reaches the
+  fade's time, as vanilla clamps it) and the threshold flat: the same to the bit as vanilla's program in every probe,
+  view and kind, on 3.3 and 4.6. `-Dkora.engine.vanillaOrder=false`: upstream's order.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

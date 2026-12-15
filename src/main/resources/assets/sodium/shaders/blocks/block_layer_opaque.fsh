@@ -12,13 +12,19 @@ in vec4 v_RdhFactor;
 in vec2 v_QuadCoord;
 in vec2 v_TexCoord;
 
-#if defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
+#if defined(KORA_VANILLA_ORDER) && defined(USE_FOG_POSTMODERN)
+flat in float v_ChunkVisibility;
+#elif defined(USE_FOG) && defined(CHUNK_FADE_IN_DURATION_MS) && CHUNK_FADE_IN_DURATION_MS > 0
 in float v_ChunkAgeMs;
 #endif
 
 in float v_MaterialMipBias;
 #ifdef USE_FRAGMENT_DISCARD
+#ifdef KORA_VANILLA_ORDER
+flat in float v_MaterialAlphaCutoff;
+#else
 in float v_MaterialAlphaCutoff;
+#endif
 #endif
 
 #if defined(USE_FOG_POSTMODERN)
@@ -56,6 +62,23 @@ out vec4 fragColor; // The output fragment for the color framebuffer
 #endif
 
 void main() {
+#if defined(KORA_VANILLA_ORDER) && defined(USE_FOG_POSTMODERN)
+    // Kora: terrain.fsh's arithmetic in its order (KoraFlags.VANILLA_ORDER): the sample times the vertex color, the
+    // fade's mix of all four channels with the fog's color by the section's visibility (flat, as vanilla's uniform:
+    // worked out from the age here, the compiler folded its division into the mix), the cutout test on that color's
+    // alpha, then the fog. Upstream's order came out a last bit apart from vanilla's on NVIDIA's driver at every pixel,
+    // a level apart after rounding at a few (TerrainCheck, docs/close/PHASE1.md 22)
+    vec4 color = _sample_terrain(u_BlockTex, v_TexCoord, v_MaterialMipBias) * v_Color;
+    color = mix(u_FogColor * vec4(1, 1, 1, color.a), color, v_ChunkVisibility);
+#ifdef USE_FRAGMENT_DISCARD
+    if (color.a < v_MaterialAlphaCutoff) {
+        discard;
+    }
+#endif
+    float fogValue = max(_linearFogValue(v_SphericalFragDistance, u_EnvFogStart, u_EnvFogEnd),
+                         _linearFogValue(v_CylindricalFragDistance, u_RenderDistFogStart, u_RenderDistFogEnd));
+    fragColor = vec4(mix(color.rgb, u_FogColor.rgb, fogValue * u_FogColor.a), color.a);
+#else
     vec4 diffuseColor = _sample_terrain(u_BlockTex, v_TexCoord, v_MaterialMipBias);
 
 #ifdef USE_FRAGMENT_DISCARD
@@ -107,5 +130,6 @@ void main() {
 
 #else // No fog
     fragColor = diffuseColor;
+#endif
 #endif
 }

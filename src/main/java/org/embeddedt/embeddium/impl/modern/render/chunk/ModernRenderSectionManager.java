@@ -23,11 +23,13 @@ import org.embeddedt.embeddium.impl.render.chunk.occlusion.AsyncOcclusionMode;
 import org.embeddedt.embeddium.impl.render.chunk.sprite.GenericSectionSpriteTicker;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.embeddedt.embeddium.impl.render.viewport.Viewport;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.embeddedt.embeddium.impl.util.WorldUtil;
 import org.embeddedt.embeddium.impl.util.sodium.FlawlessFrames;
 import org.embeddedt.embeddium.impl.world.WorldSlice;
 import org.embeddedt.embeddium.impl.world.cloned.ChunkRenderContext;
 import org.embeddedt.embeddium.impl.world.cloned.ClonedChunkSectionCache;
+import org.embeddedt.embeddium.impl.world.cloned.FreshCopies;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
@@ -94,6 +96,11 @@ public class ModernRenderSectionManager extends RenderSectionManager {
     @Override
     public void updateChunks(boolean updateImmediately) {
         this.sectionCache.cleanup();
+
+        if (KoraFlags.FRESH_COPIES_DEBUG) {
+            FreshCopies.tick();
+        }
+
         super.updateChunks(updateImmediately);
     }
 
@@ -116,6 +123,23 @@ public class ModernRenderSectionManager extends RenderSectionManager {
     protected void invalidateCachedSectionData(RenderSection section) {
         super.invalidateCachedSectionData(section);
         this.sectionCache.invalidate(section.getChunkX(), section.getChunkY(), section.getChunkZ());
+    }
+
+    @Override
+    protected void untrackedSectionChanged(int x, int y, int z) {
+        super.untrackedSectionChanged(x, y, z);
+
+        // Kora: a neighbor's build copies a section before the engine has one there; the copy goes with the change, as
+        // a section's own does (KoraFlags#FRESH_COPIES)
+        if (KoraFlags.FRESH_COPIES) {
+            boolean held = this.sectionCache.invalidate(x, y, z);
+
+            if (KoraFlags.FRESH_COPIES_DEBUG) {
+                FreshCopies.count(held, x, y, z);
+            }
+        } else if (KoraFlags.FRESH_COPIES_DEBUG) {
+            FreshCopies.count(this.sectionCache.holds(x, y, z), x, y, z);
+        }
     }
 
     @Override

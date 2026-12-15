@@ -168,27 +168,77 @@ public final class KoraFlags {
     public static final boolean VANILLA_SAMPLING = !"false".equals(System.getProperty("kora.engine.vanillaSampling"));
 
     /**
+     * The terrain's fragment arithmetic as 1.21.11's terrain.fsh does it, in the programs drawing vanilla's look (compiled
+     * with KORA_VANILLA_ORDER): the sample times the vertex color, the fade's mix of all four channels with the fog's
+     * color by the section's visibility, the cutout's test on that color's alpha, then the fog; the visibility and the
+     * cutout's threshold each one value for the whole draw (flat), as vanilla's ChunkVisibility and ALPHA_CUTOUT are, the
+     * visibility exactly 1 once the section has faded in. Upstream tested the sample's alpha first, mixed three channels
+     * by a visibility worked out from the section's age in the fragment shader, and interpolated the threshold across the
+     * triangle: NVIDIA's compiler folded that division into the mix, and every pixel came out a last bit from vanilla's,
+     * a level apart after rounding at a few a frame (TerrainCheck, both programs drawn side by side from the same inputs:
+     * the same to the bit with it, on 3.3 and 4.6; docs/close/PHASE1.md 22).
+     * {@code -Dkora.engine.vanillaOrder=false}: upstream's.
+     */
+    public static final boolean VANILLA_ORDER = !"false".equals(System.getProperty("kora.engine.vanillaOrder"));
+
+    /**
      * A quad whose normal lies along no axis (a rotated element's face: a lectern's top board) lit with smooth lighting
      * as vanilla's {@code ModelBlockRenderer} lights it: by the axis nearest its normal, from the block's own plane, each
-     * vertex weighted across the face by where it lies (SmoothLightPipeline#applyRotatedFace), as the engine has lit every
-     * other face since the engine prompt's Phase 2 (AoFaceData). Upstream blended the occlusion of each axis the normal
-     * has a part of, a quarter of it the brightest, and the frozen shots' four lecterns came out up to 9 levels brighter
-     * than vanilla's (window 7's A, docs/close/PHASE1.md 20). Sections are built with it, so no frame draws more.
+     * vertex weighted across the face (SmoothLightPipeline#applyRotatedFace; where, VANILLA_CORNERS), as the engine has
+     * lit every other face since the engine prompt's Phase 2 (AoFaceData). Upstream blended the occlusion of each axis
+     * the normal has a part of, a quarter of it the brightest, and the frozen shots' four lecterns came out up to 9
+     * levels brighter than vanilla's (window 7's A, docs/close/PHASE1.md 20). Sections are built with it, so no frame
+     * draws more.
      * {@code -Dkora.engine.vanillaRotated=false}: upstream's.
      */
     public static final boolean VANILLA_ROTATED = !"false".equals(System.getProperty("kora.engine.vanillaRotated"));
 
     /**
      * A partial face lit with smooth lighting by its own bounds, as vanilla's {@code ModelBlockRenderer} weights it
-     * ({@code faceShape}, not clamped to the block): each vertex weighted by where it lies, past the block's edges too,
-     * and the result clamped after (SmoothLightPipeline#vanillaCornerWeights); a face that reaches every edge (vanilla's
-     * {@code facePartial} false) takes its corners' values unweighted. Upstream clamped each vertex to the block first, so
-     * an element that reaches out of its block (an extended piston's arm, 4 texels into the base) was lit as if it ended
-     * at the block's edge: the frozen shots' piston arms 2 to 3 levels darker than vanilla's (window 7's A,
-     * docs/close/PHASE1.md 20). Sections are built with it, so no frame draws more.
+     * ({@code faceShape}, not clamped to the block): each vertex weighted within those bounds (where, VANILLA_CORNERS),
+     * past the block's edges too, and the result clamped after (SmoothLightPipeline#vanillaCornerWeights); a face that
+     * reaches every edge (vanilla's {@code facePartial} false) takes its corners' values unweighted. Upstream clamped
+     * each vertex to the block first, so an element that reaches out of its block (an extended piston's arm, 4 texels
+     * into the base) was lit as if it ended at the block's edge: the frozen shots' piston arms 2 to 3 levels darker than
+     * vanilla's (window 7's A, docs/close/PHASE1.md 20). Sections are built with it, so no frame draws more.
      * {@code -Dkora.engine.vanillaBounds=false}: upstream's clamp.
      */
     public static final boolean VANILLA_BOUNDS = !"false".equals(System.getProperty("kora.engine.vanillaBounds"));
+
+    /**
+     * With VANILLA_BOUNDS and VANILLA_ROTATED, each vertex of a face weighted at the corner of the face's bounds that
+     * vanilla's {@code ModelBlockRenderer} gives its index (FaceInfo's order, which its AdjacencyInfo's weights and its
+     * AmbientVertexRemap follow), not where the vertex lies (SmoothLightPipeline#vanillaCornerWeights). They're the same
+     * point on every face whose vertices lie at its bounds' corners in FaceInfo's order, which is every face but two
+     * kinds, both a lectern's board's: its two sides, turned 22.5 degrees about the axis across them, whose corners lie
+     * on their bounds' edges; and its top and underside on a lectern turned east, south or west, as FaceBakery winds no
+     * face of an element with a rotation of its own into FaceInfo's order (recalculateWinding) and the blockstate's turn
+     * moves those faces' vertices round to other corners. Window 8's V left both 2 levels from vanilla's on the frozen
+     * shots' lecterns (docs/close/PHASE1.md 22). Sections are built with it, so no frame draws more.
+     * {@code -Dkora.engine.vanillaCorners=false}: where the vertex lies, as window 8's build had it.
+     */
+    public static final boolean VANILLA_CORNERS = !"false".equals(System.getProperty("kora.engine.vanillaCorners"));
+
+    /**
+     * A change to a section the engine has no section for yet drops the builders' copy of it as well
+     * (RenderSectionManager#scheduleSectionForRebuild, ClonedChunkSectionCache). A column gets its sections only once
+     * it and its eight neighbors hold blocks and light (ChunkTracker), but a neighbor's build copies it into the cache
+     * before that, and the copy was dropped only through a section of the engine's: a block placed or light changed
+     * there in between was read from the old copy by every later build beside it, for as long as builds kept reading
+     * it, and the section beside it showed the old blocks' occlusion or light until its next change. Vanilla copies the
+     * sections anew for each frame's builds. The frozen shots' `frames` puts its stone blocks up while the garden loads
+     * after `hidden`: in 4 of about 71 of Kora's launches the middle block's face lacked its neighbor's occlusion,
+     * a quarter brighter at its edge, and in none of vanilla's (docs/close/PHASE1.md 22). A dropped copy is made again
+     * at the next build that reads it. {@code -Dkora.engine.freshCopies=false}: the copy kept, as upstream.
+     */
+    public static final boolean FRESH_COPIES = !"false".equals(System.getProperty("kora.engine.freshCopies"));
+
+    /**
+     * {@code -Dkora.engine.freshCopies.debug=true}: the changes to sections the engine has no section for yet, and of
+     * them those whose copy the builders' cache held (dropped with FRESH_COPIES, kept without), logged once a second
+     * (FreshCopies). For the checks.
+     */
+    public static final boolean FRESH_COPIES_DEBUG = Boolean.getBoolean("kora.engine.freshCopies.debug");
 
     /**
      * Whether the terrain's vertex shader declares {@code gl_Position} {@code invariant}, as upstream has it against

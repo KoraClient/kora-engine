@@ -82,11 +82,12 @@ public class DefaultChunkShaderInterface implements ChunkShaderInterface {
     }
 
     /**
-     * Kora: the fragment shader fades a section in by {@code clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS)}, so from
-     * the fade's time on every age gives the clamp's bound, exactly, the saturated {@link #MAX_CHUNK_AGE} as much as a
-     * section's own age. Once a region's newest section is a second past it (every age interpolated well past the
-     * bound), its ages can stay saturated (KoraFlags.FADE_AGES); without the fade, or with the switch off, they're worked
-     * out until {@link #MAX_CHUNK_AGE}, as before. The time is the define the pass's programs are compiled with.
+     * Kora: the fragment shader fades a section in by {@code clamp(v_ChunkAgeMs, 0, CHUNK_FADE_IN_DURATION_MS)} (with
+     * KoraFlags.VANILLA_ORDER, the vertex shader's visibility, exactly 1 from that bound on), so from the fade's time on
+     * every age gives the clamp's bound, exactly, the saturated {@link #MAX_CHUNK_AGE} as much as a section's own age.
+     * Once a region's newest section is a second past it (every age interpolated well past the bound), its ages can stay
+     * saturated (KoraFlags.FADE_AGES); without the fade, or with the switch off, they're worked out until
+     * {@link #MAX_CHUNK_AGE}, as before. The time is the define the pass's programs are compiled with.
      */
     private static long fadingNanos(TerrainRenderPass pass) {
         String fade = pass.extraDefines().get("CHUNK_FADE_IN_DURATION_MS");

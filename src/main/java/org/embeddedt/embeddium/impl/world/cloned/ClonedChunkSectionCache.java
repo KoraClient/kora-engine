@@ -81,8 +81,14 @@ public class ClonedChunkSectionCache {
         return new ClonedChunkSection(this.world, chunk, section, SectionPos.of(x, y, z));
     }
 
-    public void invalidate(int x, int y, int z) {
-        this.positionToEntry.remove(SectionPos.asLong(x, y, z));
+    /** Drops the copy of section (x, y, z); Kora: returns whether there was one (KoraFlags#FRESH_COPIES_DEBUG). */
+    public boolean invalidate(int x, int y, int z) {
+        return this.positionToEntry.remove(SectionPos.asLong(x, y, z)) != null;
+    }
+
+    /** Kora: whether the cache holds a copy of section (x, y, z) (KoraFlags#FRESH_COPIES_DEBUG, without the fix). */
+    public boolean holds(int x, int y, int z) {
+        return this.positionToEntry.containsKey(SectionPos.asLong(x, y, z));
     }
 
     private static long getMonotonicTimeSource() {
