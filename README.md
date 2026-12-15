@@ -533,5 +533,34 @@ The commits after the import hold every change; in short:
   `mix` with 0 gives), and one level alone where the two levels' mix is 0. The cost is the second level's four taps where
   terrain is shrunk between two levels (upstream's one fetch per tap blended them in the hardware).
   `-Dkora.engine.vanillaSampling=false`: upstream's sampling.
+- **The terrain's `gl_Position` isn't `invariant` on NVIDIA's driver** (the Close prompt's section 3, docs/close/PHASE1.md
+  20; `shaders/blocks/block_layer_opaque.vsh`, `render/chunk/shader/ChunkShaderOptions`,
+  `util/KoraFlags.terrainInvariant`): upstream declares it `invariant` against z-fighting between its solid and cutout
+  programs, which draw a cutout block's opaque quads and its overlays in the same plane. Vanilla's `terrain.vsh`
+  declares nothing, and NVIDIA's compiler places the same expression a last bit apart with the qualifier: drawn in a
+  hidden context with vanilla's transform, the qualifier alone put the interpolated texture coordinates of 310,602 of
+  1,412,239 pixels apart, on 3.3 and 4.6 alike, where the same program drawn twice, and drawn with the cutout program's
+  extra output, put none apart. With it, every frozen shot of window 7's A held runs of pixels a level apart on floors
+  and walls. Programs compiled with `KORA_NO_INVARIANT` leave it out: by default on NVIDIA's driver, where that check
+  proved the two programs' positions the same without it; on any other driver nothing has proved that, and upstream's
+  qualifier stays. Decided once, at the first program's compile (the log's `Kora: the terrain's gl_Position` line).
+  `-Dkora.engine.invariant=true`: the qualifier on every driver; `=false`: on none.
+- **A rotated face is lit as vanilla lights it** (the Close prompt's section 3, docs/close/PHASE1.md 20;
+  `model/light/smooth/SmoothLightPipeline`, `util/KoraFlags.VANILLA_ROTATED`): with smooth lighting, a quad whose normal
+  lies along no axis (a rotated element's face: a lectern's top board) took upstream's own blend of the occlusion of
+  every axis its normal has a part of, a quarter of it the brightest. Vanilla lights it as any face: by its direction (the
+  axis nearest its normal), from the block's own plane (`faceCubic` needs the quad flat along that axis), each vertex
+  weighted across the face by the quad's bounds (`faceShape`), the result clamped. The engine does that now with the
+  sampling every other face has had since Phase 2 (`AoFaceData`); the frozen shots' four lecterns were up to 9 levels
+  brighter than vanilla's. `-Dkora.engine.vanillaRotated=false`: upstream's blend.
+- **A partial face is weighted by its own bounds, as vanilla weights it** (the Close prompt's section 3,
+  docs/close/PHASE1.md 20; `model/light/smooth/SmoothLightPipeline`, `util/KoraFlags.VANILLA_BOUNDS`): with smooth
+  lighting, upstream clamped each vertex to the block before working out its corner weights, so an element reaching out
+  of its block (an extended piston's arm, 4 texels into the base) was lit as if it ended at the block's edge. Vanilla
+  weights each vertex where it lies (`faceShape`, unclamped: weights below 0 or past 1 there), clamps the result after,
+  and gives a face that reaches every edge (`facePartial` false) its corners' values unweighted. The engine does that
+  now for the aligned partial faces and the faces not parallel to their block's; which block's light such a face takes
+  is decided as before (vanilla's `faceCubic`). The frozen shots' piston arms were 2 to 3 levels darker than vanilla's.
+  `-Dkora.engine.vanillaBounds=false`: upstream's clamp.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

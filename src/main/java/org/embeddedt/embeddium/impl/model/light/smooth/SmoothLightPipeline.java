@@ -9,6 +9,7 @@ import org.embeddedt.embeddium.impl.model.quad.ModelQuadView;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFacing;
 import org.embeddedt.embeddium.impl.model.quad.properties.ModelQuadFlags;
 import org.embeddedt.embeddium.api.util.NormI8;
+import org.embeddedt.embeddium.impl.util.KoraFlags;
 import org.embeddedt.embeddium.impl.util.PositionUtil;
 
 /**
@@ -100,7 +101,11 @@ public class SmoothLightPipeline implements LightPipeline {
         } else {
             if ((flags & ModelQuadFlags.IS_VANILLA_SHADED) == 0 && quad.getNormalFace() == ModelQuadFacing.UNASSIGNED) {
                 // Normal has multiple nonzero components
-                this.applyIrregularFace(quad, x, y, z, out, applyAoDepthBlending);
+                if (KoraFlags.VANILLA_ROTATED) {
+                    this.applyRotatedFace(neighborInfo, quad, x, y, z, lightFace, out);
+                } else {
+                    this.applyIrregularFace(quad, x, y, z, out, applyAoDepthBlending);
+                }
             } else {
                 // Normal has a single nonzero component
                 this.applyNonParallelFace(neighborInfo, quad, x, y, z, lightFace, out, applyAoDepthBlending);
@@ -135,16 +140,26 @@ public class SmoothLightPipeline implements LightPipeline {
      * Flags: IS_ALIGNED, IS_PARTIAL
      */
     private void applyAlignedPartialFace(AoNeighborInfo neighborInfo, ModelQuadView quad, int x, int y, int z, ModelQuadFacing dir, QuadLightData out) {
-        for (int i = 0; i < 4; i++) {
-            // Clamp the vertex positions to the block's boundaries to prevent weird errors in lighting
-            float cx = clamp(quad.getX(i));
-            float cy = clamp(quad.getY(i));
-            float cz = clamp(quad.getZ(i));
+        // Kora: weighted by the quad's own bounds, as vanilla's faceShape (KoraFlags.VANILLA_BOUNDS)
+        boolean bounds = KoraFlags.VANILLA_BOUNDS;
+        boolean partial = bounds && isVanillaPartial(quad, dir);
 
+        for (int i = 0; i < 4; i++) {
             float[] weights = this.weights;
-            neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
+
+            if (bounds) {
+                vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+            } else {
+                // Clamp the vertex positions to the block's boundaries to prevent weird errors in lighting
+                float cx = clamp(quad.getX(i));
+                float cy = clamp(quad.getY(i));
+                float cz = clamp(quad.getZ(i));
+
+                neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
+            }
+
             this.applyAlignedPartialFaceVertex(x, y, z, dir, weights, true);
-            out.br[i] = lastAo;
+            out.br[i] = bounds ? clamp(lastAo) : lastAo;
             out.lm[i] = getLightMapCoord(lastSl, lastBl);
         }
     }
@@ -154,6 +169,11 @@ public class SmoothLightPipeline implements LightPipeline {
      */
     private void applyNonParallelFace(AoNeighborInfo neighborInfo, ModelQuadView quad, int x, int y, int z, ModelQuadFacing dir,
                                       QuadLightData out, boolean applyAoDepthBlending) {
+        // Kora: weighted by the quad's own bounds, as vanilla's faceShape (KoraFlags.VANILLA_BOUNDS); which block's light
+        // it takes still by the clamped depth below, which is vanilla's faceCubic for a quad flat along its direction
+        boolean bounds = KoraFlags.VANILLA_BOUNDS && !applyAoDepthBlending;
+        boolean partial = bounds && isVanillaPartial(quad, dir);
+
         for (int i = 0; i < 4; i++) {
             // Clamp the vertex positions to the block's boundaries to prevent weird errors in lighting
             float cx = clamp(quad.getX(i));
@@ -161,7 +181,12 @@ public class SmoothLightPipeline implements LightPipeline {
             float cz = clamp(quad.getZ(i));
 
             float[] weights = this.weights;
-            neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
+
+            if (bounds) {
+                vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+            } else {
+                neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
+            }
 
             float depth = neighborInfo.getDepth(cx, cy, cz);
 
@@ -173,9 +198,53 @@ public class SmoothLightPipeline implements LightPipeline {
                 this.applyAlignedPartialFaceVertex(x, y, z, dir, weights, MathUtil.roughlyEqual(depth, 0.0F));
             }
 
-            out.br[i] = lastAo;
+            out.br[i] = bounds ? clamp(lastAo) : lastAo;
             out.lm[i] = getLightMapCoord(lastSl, lastBl);
         }
+    }
+
+    /**
+     * Kora: vanilla's {@code facePartial} ({@code ModelBlockRenderer.calculateShape}): whether the quad's bounds, not
+     * clamped to the block, stop short of the block's edges on either axis across its direction.
+     */
+    private static boolean isVanillaPartial(ModelQuadView quad, ModelQuadFacing dir) {
+        float minX = 32.0f, minY = 32.0f, minZ = 32.0f;
+        float maxX = -32.0f, maxY = -32.0f, maxZ = -32.0f;
+
+        for (int i = 0; i < 4; i++) {
+            minX = Math.min(minX, quad.getX(i));
+            minY = Math.min(minY, quad.getY(i));
+            minZ = Math.min(minZ, quad.getZ(i));
+            maxX = Math.max(maxX, quad.getX(i));
+            maxY = Math.max(maxY, quad.getY(i));
+            maxZ = Math.max(maxZ, quad.getZ(i));
+        }
+
+        return switch (dir) {
+            case NEG_Y, POS_Y -> minX >= 1.0E-4F || minZ >= 1.0E-4F || maxX <= 0.9999F || maxZ <= 0.9999F;
+            case NEG_Z, POS_Z -> minX >= 1.0E-4F || minY >= 1.0E-4F || maxX <= 0.9999F || maxY <= 0.9999F;
+            case NEG_X, POS_X -> minY >= 1.0E-4F || minZ >= 1.0E-4F || maxY <= 0.9999F || maxZ <= 0.9999F;
+            default -> true;
+        };
+    }
+
+    /**
+     * Kora: a vertex's corner weights as vanilla's {@code faceShape} gives them: on a partial face, where the vertex lies,
+     * past the block's edges too (vanilla's weights there go below 0 or past 1, and the result is clamped after); on a face
+     * that reaches every edge, the corner's own, as vanilla maps the corners' values onto it unweighted.
+     */
+    private static void vanillaCornerWeights(AoNeighborInfo neighborInfo, ModelQuadView quad, int i, boolean partial, float[] weights) {
+        float cx = quad.getX(i);
+        float cy = quad.getY(i);
+        float cz = quad.getZ(i);
+
+        if (!partial) {
+            cx = Math.round(clamp(cx));
+            cy = Math.round(clamp(cy));
+            cz = Math.round(clamp(cz));
+        }
+
+        neighborInfo.calculateCornerWeights(cx, cy, cz, weights);
     }
 
     private void applyInsetPartialFaceVertex(int x, int y, int z, ModelQuadFacing dir, float n1d, float n2d, float[] w) {
@@ -202,6 +271,30 @@ public class SmoothLightPipeline implements LightPipeline {
         this.lastAo = (n1.getBlendedShade(w) * n1d) + (n2.getBlendedShade(w) * n2d);
         this.lastSl = (n1.getBlendedSkyLight(w) * n1d) + (n2.getBlendedSkyLight(w) * n2d);
         this.lastBl = (n1.getBlendedBlockLight(w) * n1d) + (n2.getBlendedBlockLight(w) * n2d);
+    }
+
+    /**
+     * Kora: a quad whose normal lies along no axis (a rotated element's face: a lectern's top board) lit as vanilla's
+     * {@code ModelBlockRenderer} lights it (KoraFlags.VANILLA_ROTATED): by its own direction, the axis nearest its normal
+     * (vanilla's {@code BakedQuad.direction()}, the light face), from the block's own plane, since vanilla's
+     * {@code faceCubic} needs the quad flat along that axis, which a rotated quad never is, and each vertex weighted by
+     * where it lies across the face, which is where vanilla's {@code faceShape} puts it (the quad's bounds, not clamped
+     * to the block: a rotated rectangle's corners project onto them), the result clamped as vanilla clamps it; a face
+     * whose bounds reach the block's edges (vanilla's {@code facePartial} false) takes its corners' values as they are.
+     * Upstream blended the occlusion of every axis its normal has a part of, a quarter of the result the brightest, which
+     * lit the frozen shots' lecterns up to 9 levels brighter than vanilla's (window 7's A, docs/close/PHASE1.md 20).
+     */
+    private void applyRotatedFace(AoNeighborInfo neighborInfo, ModelQuadView quad, int x, int y, int z, ModelQuadFacing dir, QuadLightData out) {
+        boolean partial = isVanillaPartial(quad, dir);
+
+        for (int i = 0; i < 4; i++) {
+            float[] weights = this.weights;
+            vanillaCornerWeights(neighborInfo, quad, i, partial, weights);
+            this.applyAlignedPartialFaceVertex(x, y, z, dir, weights, false);
+
+            out.br[i] = clamp(lastAo);
+            out.lm[i] = getLightMapCoord(lastSl, lastBl);
+        }
     }
 
     private static final float BLENDED_WEIGHT = 0.75f;

@@ -1,6 +1,8 @@
 package org.embeddedt.embeddium.impl.util;
 
 import net.fabricmc.loader.api.FabricLoader;
+import org.apache.logging.log4j.LogManager;
+import org.lwjgl.opengl.GL11C;
 
 /**
  * Kora: the engine's switches decided once at startup, from Fabric's mod list and Kora's dev flags. They live here
@@ -164,6 +166,71 @@ public final class KoraFlags {
      * {@code -Dkora.engine.vanillaSampling=false}: upstream's.
      */
     public static final boolean VANILLA_SAMPLING = !"false".equals(System.getProperty("kora.engine.vanillaSampling"));
+
+    /**
+     * A quad whose normal lies along no axis (a rotated element's face: a lectern's top board) lit with smooth lighting
+     * as vanilla's {@code ModelBlockRenderer} lights it: by the axis nearest its normal, from the block's own plane, each
+     * vertex weighted across the face by where it lies (SmoothLightPipeline#applyRotatedFace), as the engine has lit every
+     * other face since the engine prompt's Phase 2 (AoFaceData). Upstream blended the occlusion of each axis the normal
+     * has a part of, a quarter of it the brightest, and the frozen shots' four lecterns came out up to 9 levels brighter
+     * than vanilla's (window 7's A, docs/close/PHASE1.md 20). Sections are built with it, so no frame draws more.
+     * {@code -Dkora.engine.vanillaRotated=false}: upstream's.
+     */
+    public static final boolean VANILLA_ROTATED = !"false".equals(System.getProperty("kora.engine.vanillaRotated"));
+
+    /**
+     * A partial face lit with smooth lighting by its own bounds, as vanilla's {@code ModelBlockRenderer} weights it
+     * ({@code faceShape}, not clamped to the block): each vertex weighted by where it lies, past the block's edges too,
+     * and the result clamped after (SmoothLightPipeline#vanillaCornerWeights); a face that reaches every edge (vanilla's
+     * {@code facePartial} false) takes its corners' values unweighted. Upstream clamped each vertex to the block first, so
+     * an element that reaches out of its block (an extended piston's arm, 4 texels into the base) was lit as if it ended
+     * at the block's edge: the frozen shots' piston arms 2 to 3 levels darker than vanilla's (window 7's A,
+     * docs/close/PHASE1.md 20). Sections are built with it, so no frame draws more.
+     * {@code -Dkora.engine.vanillaBounds=false}: upstream's clamp.
+     */
+    public static final boolean VANILLA_BOUNDS = !"false".equals(System.getProperty("kora.engine.vanillaBounds"));
+
+    /**
+     * Whether the terrain's vertex shader declares {@code gl_Position} {@code invariant}, as upstream has it against
+     * z-fighting between its solid and cutout programs (a cutout block's opaque quads are drawn in the solid pass, its
+     * overlays in the cutout pass, in the same plane). Vanilla's terrain.vsh declares no such thing, and NVIDIA computes
+     * the same expression to another last bit with it: drawn in a hidden context, vanilla's position and projection with
+     * the qualifier put 310,602 of 1,412,239 pixels' texture coordinates apart from the same without it, and 391,358
+     * pixels' derivatives (RGSS's level and blend), on 3.3 and 4.6 alike, where the same program drawn twice, and with
+     * the cutout program's extra output, put none apart (window 7's A: thousands of pixels a level apart on the frozen
+     * shots' terrain, rows on floors and columns on walls; docs/close/PHASE1.md 20).
+     * <p>
+     * By default none on NVIDIA's driver, where that check proved the solid and cutout programs' positions the same
+     * without it (the programs compiled with KORA_NO_INVARIANT, as vanilla's are), and upstream's qualifier on any other,
+     * where nothing has proved them so. {@code -Dkora.engine.invariant=true}: the qualifier on every driver;
+     * {@code =false}: on none. Decided once, at the first program's compile, on the render thread.
+     */
+    public static boolean terrainInvariant() {
+        int decided = terrainInvariant;
+
+        if (decided < 0) {
+            String value = System.getProperty("kora.engine.invariant");
+            String vendor = GL11C.glGetString(GL11C.GL_VENDOR);
+            boolean invariant;
+
+            if ("true".equals(value)) {
+                invariant = true;
+            } else if ("false".equals(value)) {
+                invariant = false;
+            } else {
+                invariant = vendor == null || !(vendor.startsWith("NVIDIA") || vendor.contains("0x10de"));
+            }
+
+            terrainInvariant = decided = invariant ? 1 : 0;
+            LogManager.getLogger("Kora").info("Kora: the terrain's gl_Position {} ({}, {})",
+                    invariant ? "invariant, as upstream" : "without invariant, as vanilla's terrain.vsh",
+                    vendor, value == null ? "by the driver" : "-Dkora.engine.invariant=" + value);
+        }
+
+        return decided == 1;
+    }
+
+    private static volatile int terrainInvariant = -1;
 
     private static long searchSpinNanos() {
         String value = System.getProperty("kora.engine.searchSpin");

@@ -11,7 +11,12 @@
 #import <sodium:include/terrain_lighting.glsl>
 
 // Avoid z-fighting between the solid and cutout copies of this program
+// Kora: not with KORA_NO_INVARIANT (the default on NVIDIA's driver, KoraFlags.terrainInvariant): vanilla's terrain.vsh
+// declares none, and NVIDIA places the same expression a last bit apart with it; the two programs' positions are the
+// same without it there
+#ifndef KORA_NO_INVARIANT
 invariant gl_Position;
+#endif
 
 out vec4 v_Color;
 out vec4 v_RdhFactor;

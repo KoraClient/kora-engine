@@ -40,6 +40,11 @@ public record ChunkShaderOptions(List<ChunkShaderComponent.Factory<?>> component
             constants.add("KORA_VANILLA_SAMPLING");
         }
 
+        // Kora: gl_Position without upstream's invariant qualifier, as vanilla's terrain.vsh (KoraFlags.terrainInvariant)
+        if (!KoraFlags.terrainInvariant()) {
+            constants.add("KORA_NO_INVARIANT");
+        }
+
         this.sampling.addDefines(constants);
 
         var vertexType = pass.vertexType();
