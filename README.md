@@ -605,5 +605,13 @@ The commits after the import hold every change; in short:
   in its order, with the visibility a flat value from the vertex shader (exactly 1 once the section's age reaches the
   fade's time, as vanilla clamps it) and the threshold flat: the same to the bit as vanilla's program in every probe,
   view and kind, on 3.3 and 4.6. `-Dkora.engine.vanillaOrder=false`: upstream's order.
+- **The LWJGL service chosen as its comment says** (the Vulkan prompt's Phase 1, docs/vulkan/PHASE1.md;
+  `lwjgl/LWJGLServiceProvider`, `lwjgl/LWJGLServiceFactory`): upstream's `LWJGLServiceProvider` says it loads the
+  service through ServiceLoader, picking the highest priority, but its code picks `LWJGL3Service` by reflection, or
+  `LWJGL2Service` without LWJGL 3. That's still the default; a `LWJGLServiceFactory` registered through ServiceLoader
+  with a priority above 0, the highest winning, is handed it and may wrap or replace it. Kora registers one, its count
+  of the engine's calls (`-Dkora.engine.countCalls=true`, Kora's `engine/EngineCalls`), and its Vulkan prompt's Phase 3
+  adds its Vulkan layer (docs/vulkan/PHASE0.md 3.4). Without those every factory answers 0, and the engine calls the
+  default as upstream's does.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.
