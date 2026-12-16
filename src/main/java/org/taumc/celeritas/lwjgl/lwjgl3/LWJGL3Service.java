@@ -42,7 +42,8 @@ public record LWJGL3Service(
     private static boolean isBeyondGL33(GLExtension extension) {
         return switch (extension) {
             case ARB_buffer_storage, ARB_multi_draw_indirect, ARB_direct_state_access, ARB_shader_storage_buffer_object,
-                 ARB_base_instance, ARB_texture_storage, KHR_debug, ARB_debug_output, AMD_debug_output -> true;
+                 ARB_base_instance, ARB_texture_storage, KHR_debug, ARB_debug_output, AMD_debug_output,
+                 ARB_indirect_parameters -> true;
             default -> false;
         };
     }
@@ -103,6 +104,7 @@ public record LWJGL3Service(
             case ARB_texture_buffer_object -> caps.GL_ARB_texture_buffer_object;
             case EXT_texture_buffer_object -> caps.GL_EXT_texture_buffer_object;
             case EXT_gpu_shader4 -> caps.GL_EXT_gpu_shader4;
+            case ARB_indirect_parameters -> caps.GL_ARB_indirect_parameters;
         };
     }
 
@@ -820,6 +822,122 @@ public record LWJGL3Service(
     @Override
     public int glGetAttribLocation(int program, CharSequence name) {
         return GL20C.glGetAttribLocation(program, name);
+    }
+
+    // ===================== KORA: THE CALLS THAT WENT AROUND THE SERVICE =====================
+    // docs/vulkan/PHASE3.md: the same LWJGL calls their callers made directly before.
+
+    /** 0 until first asked, then 1 for OpenGL 4.6's indirect count or 2 for ARB_indirect_parameters' (render thread). */
+    private static int indirectCountEntry;
+
+    @Override
+    public void glProgramUniform1i(int program, int location, int v0) {
+        GL41C.glProgramUniform1i(program, location, v0);
+    }
+
+    @Override
+    public void glProgramUniform1ui(int program, int location, int v0) {
+        GL41C.glProgramUniform1ui(program, location, v0);
+    }
+
+    @Override
+    public void glProgramUniform2i(int program, int location, int v0, int v1) {
+        GL41C.glProgramUniform2i(program, location, v0, v1);
+    }
+
+    @Override
+    public void glProgramUniform2f(int program, int location, float v0, float v1) {
+        GL41C.glProgramUniform2f(program, location, v0, v1);
+    }
+
+    @Override
+    public void glProgramUniformMatrix4fv(int program, int location, boolean transpose, FloatBuffer value) {
+        GL41C.glProgramUniformMatrix4fv(program, location, transpose, value);
+    }
+
+    @Override
+    public void glBindBufferRange(int target, int index, int buffer, long offset, long size) {
+        GL30C.glBindBufferRange(target, index, buffer, offset, size);
+    }
+
+    @Override
+    public void glClearBufferData(int target, int internalFormat, int format, int type) {
+        GL43C.glClearBufferData(target, internalFormat, format, type, (ByteBuffer) null);
+    }
+
+    @Override
+    public long nglMapBufferRange(int target, long offset, long length, int flags) {
+        return GL30C.nglMapBufferRange(target, offset, length, flags);
+    }
+
+    @Override
+    public int glGenSamplers() {
+        return GL33C.glGenSamplers();
+    }
+
+    @Override
+    public void glDeleteSamplers(int sampler) {
+        GL33C.glDeleteSamplers(sampler);
+    }
+
+    @Override
+    public void glSamplerParameteri(int sampler, int pname, int param) {
+        GL33C.glSamplerParameteri(sampler, pname, param);
+    }
+
+    @Override
+    public void glBindSampler(int unit, int sampler) {
+        GL33C.glBindSampler(unit, sampler);
+    }
+
+    @Override
+    public int glCreateTextures(int target) {
+        return GL45C.glCreateTextures(target);
+    }
+
+    @Override
+    public void glTextureStorage2D(int texture, int levels, int internalFormat, int width, int height) {
+        GL45C.glTextureStorage2D(texture, levels, internalFormat, width, height);
+    }
+
+    @Override
+    public void glTexStorage2D(int target, int levels, int internalFormat, int width, int height) {
+        GL42C.glTexStorage2D(target, levels, internalFormat, width, height);
+    }
+
+    @Override
+    public void glBindTextureUnit(int unit, int texture) {
+        GL45C.glBindTextureUnit(unit, texture);
+    }
+
+    @Override
+    public void glBindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format) {
+        GL42C.glBindImageTexture(unit, texture, level, layered, layer, access, format);
+    }
+
+    @Override
+    public void glDispatchCompute(int groupsX, int groupsY, int groupsZ) {
+        GL43C.glDispatchCompute(groupsX, groupsY, groupsZ);
+    }
+
+    @Override
+    public void glMemoryBarrier(int barriers) {
+        GL42C.glMemoryBarrier(barriers);
+    }
+
+    @Override
+    public void glMultiDrawElementsIndirectCount(int mode, int type, long indirect, long drawcount, int maxdrawcount, int stride) {
+        int entry = indirectCountEntry;
+
+        if (entry == 0) {
+            entry = indirectCountEntry = GL.getCapabilities().OpenGL46 ? 1 : 2;
+        }
+
+        if (entry == 1) {
+            GL46C.glMultiDrawElementsIndirectCount(mode, type, indirect, drawcount, maxdrawcount, stride);
+        } else {
+            ARBIndirectParameters.glMultiDrawElementsIndirectCountARB(mode, type, indirect, drawcount, maxdrawcount, stride);
+        }
     }
 
     // ===================== MEMORY STACK OPERATIONS =====================

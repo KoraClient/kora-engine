@@ -29,5 +29,7 @@
   "license": "$license",
   "mixins": [
   ],
-  "custom": {}
+  "custom": {
+    "kora:vulkan-layer": 1
+  }
 }

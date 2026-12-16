@@ -2,9 +2,13 @@ package org.embeddedt.embeddium.impl.mixin.core;
 
 import com.mojang.blaze3d.opengl.GlDevice;
 import com.mojang.blaze3d.opengl.GlProgram;
+import com.mojang.blaze3d.opengl.GlSampler;
 import com.mojang.blaze3d.opengl.GlStateManager;
+import com.mojang.blaze3d.opengl.GlTexture;
 import com.mojang.blaze3d.opengl.GlTextureView;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.textures.GpuSampler;
+import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import org.embeddedt.embeddium.impl.blaze3d.CeleritasCommandEncoder;
 import org.spongepowered.asm.mixin.Final;
@@ -12,6 +16,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.embeddedt.embeddium.impl.util.KoraFlags;
+import org.lwjgl.opengl.GL13C;
+import org.lwjgl.opengl.GL33C;
 
 import java.util.function.Supplier;
 
@@ -77,5 +83,38 @@ public abstract class GlCommandEncoderMixin implements CeleritasCommandEncoder {
         this.inRenderPass = false;
         GlStateManager._glBindFramebuffer(36160, KoraFlags.KEEP_FRAMEBUFFER ? GlStateManager.getFrameBuffer(36009) : 0);
         this.device.debugLabels().popDebugGroup();
+    }
+
+    // The terrain pass's own binds, moved here from PostmodernRenderPassConfigurationBuilder with the same calls
+    // (docs/vulkan/PHASE3.md): GlStateManager skips the active unit where it's already the one asked for.
+    @Override
+    public void celeritas$bindTexture(int unit, GpuTextureView view, GpuSampler sampler) {
+        if (!(view instanceof GlTextureView glView)) {
+            throw new IllegalStateException("Unexpected texture view class: " + view.getClass().getName());
+        }
+
+        if (!(sampler instanceof GlSampler glSampler)) {
+            throw new IllegalStateException();
+        }
+
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + unit);
+        GlStateManager._bindTexture(glView.texture().glId());
+        GL33C.glBindSampler(unit, glSampler.getId());
+        GlStateManager._texParameter(3553, 33084, view.baseMipLevel());
+        GlStateManager._texParameter(3553, 33085, view.baseMipLevel() + view.mipLevels() - 1);
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0);
+    }
+
+    @Override
+    public void celeritas$unbindTexture(int unit) {
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0 + unit);
+        GlStateManager._bindTexture(0);
+        GL33C.glBindSampler(unit, 0);
+        GlStateManager._activeTexture(GL13C.GL_TEXTURE0);
+    }
+
+    @Override
+    public int celeritas$textureName(GpuTexture texture) {
+        return texture instanceof GlTexture glTexture ? glTexture.glId() : 0;
     }
 }

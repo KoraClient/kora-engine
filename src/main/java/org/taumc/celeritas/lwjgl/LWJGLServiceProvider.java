@@ -31,14 +31,20 @@ public final class LWJGLServiceProvider {
         }
     }
 
-    static LWJGLService createInstance() {
-        LWJGLService service;
+    static LWJGLService createDefault() {
         try {
             Class.forName("org.lwjgl.opengl.GL11C");
-            service = constructInstance("org.taumc.celeritas.lwjgl.lwjgl3.LWJGL3Service");
+            return constructInstance("org.taumc.celeritas.lwjgl.lwjgl3.LWJGL3Service");
         } catch (ClassNotFoundException e) {
-            service = constructInstance("org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service");
+            return constructInstance("org.taumc.celeritas.lwjgl.lwjgl2.LWJGL2Service");
         }
+    }
+
+    /**
+     * Kora: the factory is chosen first, and the default made only where it runs or is wrapped (a factory that replaces
+     * it, {@link LWJGLServiceFactory#wrapsDefault}, runs where no OpenGL context exists to read).
+     */
+    static LWJGLService createInstance() {
         LWJGLServiceFactory chosen = null;
         int chosenPriority = 0;
         Iterator<LWJGLServiceFactory> factories = ServiceLoader.load(LWJGLServiceFactory.class, LWJGLServiceProvider.class.getClassLoader()).iterator();
@@ -55,8 +61,8 @@ public final class LWJGLServiceProvider {
                 Celeritas.logger().warn("An LWJGL service factory couldn't be loaded: {}", e.toString());
             }
         }
-        if (chosen == null) return service;
+        if (chosen == null) return createDefault();
         Celeritas.logger().info("The engine's OpenGL calls go through {}", chosen.getClass().getName());
-        return chosen.create(service);
+        return chosen.create(chosen.wrapsDefault() ? createDefault() : null);
     }
 }

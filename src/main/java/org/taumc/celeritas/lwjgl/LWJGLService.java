@@ -179,6 +179,32 @@ public interface LWJGLService {
     String glGetString(int pname);
     int glGetAttribLocation(int program, CharSequence name);
 
+    // ===================== KORA: THE CALLS THAT WENT AROUND THE SERVICE =====================
+    // docs/vulkan/PHASE3.md (engine/README.md): the GPU culler's, the indirect count's and the terrain pass's calls,
+    // which called LWJGL's classes directly, come through here so that Kora's Vulkan layer gets them too. One line
+    // each: Kora's tools/engine/EngineCallCounter.ps1 reads this file.
+
+    void glProgramUniform1i(int program, int location, int v0);
+    void glProgramUniform1ui(int program, int location, int v0);
+    void glProgramUniform2i(int program, int location, int v0, int v1);
+    void glProgramUniform2f(int program, int location, float v0, float v1);
+    void glProgramUniformMatrix4fv(int program, int location, boolean transpose, FloatBuffer value);
+    void glBindBufferRange(int target, int index, int buffer, long offset, long size);
+    void glClearBufferData(int target, int internalFormat, int format, int type);
+    long nglMapBufferRange(int target, long offset, long length, int flags);
+    int glGenSamplers();
+    void glDeleteSamplers(int sampler);
+    void glSamplerParameteri(int sampler, int pname, int param);
+    void glBindSampler(int unit, int sampler);
+    int glCreateTextures(int target);
+    void glTextureStorage2D(int texture, int levels, int internalFormat, int width, int height);
+    void glTexStorage2D(int target, int levels, int internalFormat, int width, int height);
+    void glBindTextureUnit(int unit, int texture);
+    void glBindImageTexture(int unit, int texture, int level, boolean layered, int layer, int access, int format);
+    void glDispatchCompute(int groupsX, int groupsY, int groupsZ);
+    void glMemoryBarrier(int barriers);
+    void glMultiDrawElementsIndirectCount(int mode, int type, long indirect, long drawcount, int maxdrawcount, int stride);
+
     // ===================== MEMORY STACK =====================
 
     MemoryStack stackPush();

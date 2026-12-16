@@ -23,5 +23,7 @@ public enum GLExtension {
     ARB_compatibility,
     ARB_texture_buffer_object,
     EXT_texture_buffer_object,
-    EXT_gpu_shader4
+    EXT_gpu_shader4,
+    /** Kora: for the GPU culler's indirect count, asked through the service since docs/vulkan/PHASE3.md. */
+    ARB_indirect_parameters
 }

@@ -4,6 +4,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import org.apache.logging.log4j.LogManager;
 import org.lwjgl.opengl.GL11C;
 
+import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
+
 /**
  * Kora: the engine's switches decided once at startup, from Fabric's mod list and Kora's dev flags. They live here
  * because the mixin classes must hold no static state: a static field with an initializer in LevelRendererMixin kept
@@ -260,7 +262,8 @@ public final class KoraFlags {
 
         if (decided < 0) {
             String value = System.getProperty("kora.engine.invariant");
-            String vendor = GL11C.glGetString(GL11C.GL_VENDOR);
+            // Through the service (docs/vulkan/PHASE3.md): Kora's Vulkan layer names its device's vendor as OpenGL would.
+            String vendor = LWJGL.glGetString(GL11C.GL_VENDOR);
             boolean invariant;
 
             if ("true".equals(value)) {

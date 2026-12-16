@@ -1,8 +1,5 @@
 package org.embeddedt.embeddium.impl.render.terrain;
 
-import com.mojang.blaze3d.opengl.GlSampler;
-import com.mojang.blaze3d.opengl.GlStateManager;
-import com.mojang.blaze3d.opengl.GlTextureView;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderPass;
@@ -10,7 +7,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.AddressMode;
 import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.TextureFilteringMethod;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
@@ -27,8 +23,6 @@ import org.embeddedt.embeddium.impl.render.chunk.terrain.material.parameters.Alp
 import org.embeddedt.embeddium.impl.render.chunk.terrain.sampling.TerrainSampling;
 import org.embeddedt.embeddium.impl.render.chunk.vertex.format.ChunkVertexType;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.opengl.GL32C;
-import org.lwjgl.opengl.GL33C;
 
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -110,48 +104,26 @@ public class PostmodernRenderPassConfigurationBuilder {
                 glEncoder.celeritas$beginTarget(LABEL, rendertarget.getColorTextureView(), rendertarget.getDepthTextureView());
                 inChunkRenderPass = true;
                 glEncoder.celeritas$configureForPipeline(config.pipeline());
+                // We use our own sampler for shaderpacks
+                var atlasSampler = filtered && vanillaTerrainSampler != null ? vanillaTerrainSampler : terrainSampler;
+                // Kora: the atlas and the lightmap bound through the encoder (docs/vulkan/PHASE3.md), with the calls this
+                // pass made itself before on OpenGL. 1.21.11's lightmap is the LightTexture's view (26.1:
+                // gameRenderer.lightmap()).
+                glEncoder.celeritas$bindTexture(0, Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(), atlasSampler);
+                glEncoder.celeritas$bindTexture(2, Minecraft.getInstance().gameRenderer.lightTexture().getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             } else {
                 throw new IllegalStateException("Unexpected command encoder class: " + encoder.getClass().getName());
             }
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
-            // We use our own sampler for shaderpacks
-            var atlasSampler = filtered && vanillaTerrainSampler != null ? vanillaTerrainSampler : terrainSampler;
-            bindAndApplyConfig(Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(AtlasIds.BLOCKS).getTextureView(), 0, atlasSampler);
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE2);
-            // Kora: 1.21.11's lightmap is the LightTexture's view (26.1: gameRenderer.lightmap()).
-            bindAndApplyConfig(Minecraft.getInstance().gameRenderer.lightTexture().getTextureView(), 2, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
-        }
-
-        private static void bindAndApplyConfig(GpuTextureView view, int id, GpuSampler sampler) {
-            if (view instanceof GlTextureView glView) {
-                GlStateManager._bindTexture(glView.texture().glId());
-            } else {
-                throw new IllegalStateException("Unexpected texture view class: " + view.getClass().getName());
-            }
-            if (sampler instanceof GlSampler glSampler) {
-                GL33C.glBindSampler(id, glSampler.getId());
-            } else {
-                throw new IllegalStateException();
-            }
-            int j = 3553;
-            GlStateManager._texParameter(j, 33084, view.baseMipLevel());
-            GlStateManager._texParameter(j, 33085, view.baseMipLevel() + view.mipLevels() - 1);
         }
 
         @Override
         public void clear() {
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
-            GlStateManager._bindTexture(0);
-            GL33C.glBindSampler(0, 0);
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE2);
-            GlStateManager._bindTexture(0);
-            GL33C.glBindSampler(2, 0);
-            GlStateManager._activeTexture(GL32C.GL_TEXTURE0);
+            var encoder = (CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder();
+            encoder.celeritas$unbindTexture(0);
+            encoder.celeritas$unbindTexture(2);
             if (!inChunkRenderPass) {
                 throw new IllegalStateException("Not in a render pass");
             }
-            var encoder = (CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder();
             encoder.celeritas$endTarget();
             inChunkRenderPass = false;
             // Terrain is drawn with Celeritas's own programs.

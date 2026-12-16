@@ -12,8 +12,6 @@ import org.embeddedt.embeddium.impl.render.shader.ShaderLoader;
 import org.embeddedt.embeddium.impl.render.viewport.CameraTransform;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.lwjgl.opengl.GL;
-import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL15C;
@@ -31,7 +29,6 @@ import org.lwjgl.opengl.GL45C;
 import org.lwjgl.system.MemoryUtil;
 import org.taumc.celeritas.lwjgl.GLExtension;
 
-import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
@@ -162,39 +159,39 @@ public final class GpuOcclusionCuller {
         this.testProgram = testProgram;
 
         int select = selectProgram.handle();
-        this.selectPointersBase = GL20C.glGetUniformLocation(select, "u_PointersBase");
-        this.selectBaseVertexBase = GL20C.glGetUniformLocation(select, "u_BaseVertexBase");
-        this.selectSectionsBase = GL20C.glGetUniformLocation(select, "u_SectionsBase");
-        this.selectCountsOffset = GL20C.glGetUniformLocation(select, "u_CountsOffset");
+        this.selectPointersBase = LWJGL.glGetUniformLocation(select, "u_PointersBase");
+        this.selectBaseVertexBase = LWJGL.glGetUniformLocation(select, "u_BaseVertexBase");
+        this.selectSectionsBase = LWJGL.glGetUniformLocation(select, "u_SectionsBase");
+        this.selectCountsOffset = LWJGL.glGetUniformLocation(select, "u_CountsOffset");
 
         int pyramid = pyramidProgram.handle();
-        this.pyramidSourceSize = GL20C.glGetUniformLocation(pyramid, "u_SourceSize");
-        this.pyramidDestinationSize = GL20C.glGetUniformLocation(pyramid, "u_DestinationSize");
-        this.pyramidFromDepth = GL20C.glGetUniformLocation(pyramid, "u_FromDepth");
-        GL41C.glProgramUniform1i(pyramid, GL20C.glGetUniformLocation(pyramid, "u_Depth"), DEPTH_UNIT);
+        this.pyramidSourceSize = LWJGL.glGetUniformLocation(pyramid, "u_SourceSize");
+        this.pyramidDestinationSize = LWJGL.glGetUniformLocation(pyramid, "u_DestinationSize");
+        this.pyramidFromDepth = LWJGL.glGetUniformLocation(pyramid, "u_FromDepth");
+        LWJGL.glProgramUniform1i(pyramid, LWJGL.glGetUniformLocation(pyramid, "u_Depth"), DEPTH_UNIT);
 
         int test = testProgram.handle();
-        this.testViewProjection = GL20C.glGetUniformLocation(test, "u_ViewProjection");
-        this.testPyramidSize = GL20C.glGetUniformLocation(test, "u_PyramidSize");
-        this.testPyramidLevels = GL20C.glGetUniformLocation(test, "u_PyramidLevels");
-        this.testScreenSize = GL20C.glGetUniformLocation(test, "u_ScreenSize");
-        this.testPointersBase = GL20C.glGetUniformLocation(test, "u_PointersBase");
-        this.testBaseVertexBase = GL20C.glGetUniformLocation(test, "u_BaseVertexBase");
-        this.testSectionsBase = GL20C.glGetUniformLocation(test, "u_SectionsBase");
-        this.testCountsOffset = GL20C.glGetUniformLocation(test, "u_CountsOffset");
-        GL41C.glProgramUniform1i(test, GL20C.glGetUniformLocation(test, "u_Pyramid"), PYRAMID_UNIT);
+        this.testViewProjection = LWJGL.glGetUniformLocation(test, "u_ViewProjection");
+        this.testPyramidSize = LWJGL.glGetUniformLocation(test, "u_PyramidSize");
+        this.testPyramidLevels = LWJGL.glGetUniformLocation(test, "u_PyramidLevels");
+        this.testScreenSize = LWJGL.glGetUniformLocation(test, "u_ScreenSize");
+        this.testPointersBase = LWJGL.glGetUniformLocation(test, "u_PointersBase");
+        this.testBaseVertexBase = LWJGL.glGetUniformLocation(test, "u_BaseVertexBase");
+        this.testSectionsBase = LWJGL.glGetUniformLocation(test, "u_SectionsBase");
+        this.testCountsOffset = LWJGL.glGetUniformLocation(test, "u_CountsOffset");
+        LWJGL.glProgramUniform1i(test, LWJGL.glGetUniformLocation(test, "u_Pyramid"), PYRAMID_UNIT);
 
-        this.storageAlignment = Math.max(16, GL11C.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT));
-        this.directStateAccess = GL.getCapabilities().OpenGL45;
+        this.storageAlignment = Math.max(16, LWJGL.glGetInteger(GL43C.GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT));
+        this.directStateAccess = LWJGL.isOpenGLVersionSupported(4, 5);
 
-        this.depthSampler = GL33C.glGenSamplers();
-        GL33C.glSamplerParameteri(this.depthSampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
-        GL33C.glSamplerParameteri(this.depthSampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
-        GL33C.glSamplerParameteri(this.depthSampler, GL30C.GL_TEXTURE_COMPARE_MODE, GL11C.GL_NONE);
+        this.depthSampler = LWJGL.glGenSamplers();
+        LWJGL.glSamplerParameteri(this.depthSampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST);
+        LWJGL.glSamplerParameteri(this.depthSampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+        LWJGL.glSamplerParameteri(this.depthSampler, GL30C.GL_TEXTURE_COMPARE_MODE, GL11C.GL_NONE);
 
-        this.pyramidSampler = GL33C.glGenSamplers();
-        GL33C.glSamplerParameteri(this.pyramidSampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST_MIPMAP_NEAREST);
-        GL33C.glSamplerParameteri(this.pyramidSampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
+        this.pyramidSampler = LWJGL.glGenSamplers();
+        LWJGL.glSamplerParameteri(this.pyramidSampler, GL11C.GL_TEXTURE_MIN_FILTER, GL11C.GL_NEAREST_MIPMAP_NEAREST);
+        LWJGL.glSamplerParameteri(this.pyramidSampler, GL11C.GL_TEXTURE_MAG_FILTER, GL11C.GL_NEAREST);
 
         this.allocateCommands(64 * 1024);
         this.allocateItems(1024);
@@ -218,9 +215,7 @@ public final class GpuOcclusionCuller {
             return null;
         }
 
-        GLCapabilities capabilities = GL.getCapabilities();
-
-        if (!capabilities.OpenGL46 && !capabilities.GL_ARB_indirect_parameters) {
+        if (!LWJGL.isOpenGLVersionSupported(4, 6) && !LWJGL.isExtensionSupported(GLExtension.ARB_indirect_parameters)) {
             LOGGER.info("GPU occlusion culling: off (needs OpenGL 4.6 or ARB_indirect_parameters)");
             return null;
         }
@@ -270,11 +265,11 @@ public final class GpuOcclusionCuller {
     private final long[] mappedAddress = new long[1];
 
     private static int createMappedBuffer(long bytes, long[] address) {
-        int buffer = GL15C.glGenBuffers();
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
-        GL44C.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, MAP_FLAGS);
-        address[0] = GL30C.nglMapBufferRange(GL31C.GL_COPY_WRITE_BUFFER, 0, bytes, MAP_FLAGS);
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
+        int buffer = LWJGL.glGenBuffers();
+        LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
+        LWJGL.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, MAP_FLAGS);
+        address[0] = LWJGL.nglMapBufferRange(GL31C.GL_COPY_WRITE_BUFFER, 0, bytes, MAP_FLAGS);
+        LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
 
         if (address[0] == MemoryUtil.NULL) {
             throw new IllegalStateException("Couldn't map a buffer of " + bytes + " bytes");
@@ -284,10 +279,10 @@ public final class GpuOcclusionCuller {
     }
 
     private static int createDeviceBuffer(long bytes) {
-        int buffer = GL15C.glGenBuffers();
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
-        GL44C.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, 0);
-        GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
+        int buffer = LWJGL.glGenBuffers();
+        LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
+        LWJGL.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, 0);
+        LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
         return buffer;
     }
 
@@ -295,12 +290,12 @@ public final class GpuOcclusionCuller {
     // keeps a deleted buffer until the frames that read it are done.
     private void allocateCommands(int commands) {
         if (this.sourceBuffer != 0) {
-            GL15C.glDeleteBuffers(this.sourceBuffer);
+            LWJGL.glDeleteBuffers(this.sourceBuffer);
         }
 
         for (int i = 0; i < 2; i++) {
             if (this.drawBuffers[i] != 0) {
-                GL15C.glDeleteBuffers(this.drawBuffers[i]);
+                LWJGL.glDeleteBuffers(this.drawBuffers[i]);
             }
         }
 
@@ -318,11 +313,11 @@ public final class GpuOcclusionCuller {
 
     private void allocateItems(int items) {
         if (this.itemBuffer != 0) {
-            GL15C.glDeleteBuffers(this.itemBuffer);
+            LWJGL.glDeleteBuffers(this.itemBuffer);
         }
 
         if (this.countBuffer != 0) {
-            GL15C.glDeleteBuffers(this.countBuffer);
+            LWJGL.glDeleteBuffers(this.countBuffer);
         }
 
         this.itemCapacity = items;
@@ -336,7 +331,7 @@ public final class GpuOcclusionCuller {
 
     private void allocateRegions(int regions) {
         if (this.regionBuffer != 0) {
-            GL15C.glDeleteBuffers(this.regionBuffer);
+            LWJGL.glDeleteBuffers(this.regionBuffer);
         }
 
         this.regionCapacity = regions;
@@ -356,21 +351,21 @@ public final class GpuOcclusionCuller {
         long oldBytes = (long) this.visibilityRegions * 256 * Integer.BYTES;
 
         for (int i = 0; i < 2; i++) {
-            int buffer = GL15C.glGenBuffers();
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
-            GL44C.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, 0);
-            GL43C.glClearBufferData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT, (ByteBuffer) null);
+            int buffer = LWJGL.glGenBuffers();
+            LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, buffer);
+            LWJGL.glBufferStorage(GL31C.GL_COPY_WRITE_BUFFER, bytes, 0);
+            LWJGL.glClearBufferData(GL31C.GL_COPY_WRITE_BUFFER, GL30C.GL_R32UI, GL30C.GL_RED_INTEGER, GL11C.GL_UNSIGNED_INT);
 
             int old = this.visibility[i];
 
             if (old != 0) {
-                GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, old);
-                GL31C.glCopyBufferSubData(GL31C.GL_COPY_READ_BUFFER, GL31C.GL_COPY_WRITE_BUFFER, 0, 0, oldBytes);
-                GL15C.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, 0);
-                GL15C.glDeleteBuffers(old);
+                LWJGL.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, old);
+                LWJGL.glCopyBufferSubData(GL31C.GL_COPY_READ_BUFFER, GL31C.GL_COPY_WRITE_BUFFER, 0, 0, oldBytes);
+                LWJGL.glBindBuffer(GL31C.GL_COPY_READ_BUFFER, 0);
+                LWJGL.glDeleteBuffers(old);
             }
 
-            GL15C.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
+            LWJGL.glBindBuffer(GL31C.GL_COPY_WRITE_BUFFER, 0);
             this.visibility[i] = buffer;
         }
 
@@ -380,7 +375,7 @@ public final class GpuOcclusionCuller {
     private void releaseFences() {
         for (int i = 0; i < SEGMENTS; i++) {
             if (this.fences[i] != 0) {
-                GL32C.glDeleteSync(this.fences[i]);
+                LWJGL.glDeleteSync(this.fences[i]);
                 this.fences[i] = 0;
             }
         }
@@ -399,7 +394,7 @@ public final class GpuOcclusionCuller {
      */
     public void beginWrite(int regionIdsLength, int commands, int items) {
         if (this.segment >= 0) {
-            this.fences[this.segment] = GL32C.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            this.fences[this.segment] = LWJGL.glFenceSync(GL32C.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         }
 
         this.segment = (this.segment + 1) % SEGMENTS;
@@ -407,13 +402,13 @@ public final class GpuOcclusionCuller {
         long fence = this.fences[this.segment];
 
         if (fence != 0) {
-            int status = GL32C.glClientWaitSync(fence, 0, 0L);
+            int status = LWJGL.glClientWaitSync(fence, 0, 0L);
 
             while (status == GL32C.GL_TIMEOUT_EXPIRED) {
-                status = GL32C.glClientWaitSync(fence, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000L);
+                status = LWJGL.glClientWaitSync(fence, GL32C.GL_SYNC_FLUSH_COMMANDS_BIT, 1_000_000L);
             }
 
-            GL32C.glDeleteSync(fence);
+            LWJGL.glDeleteSync(fence);
             this.fences[this.segment] = 0;
         }
 
@@ -472,19 +467,19 @@ public final class GpuOcclusionCuller {
     public void select(int items) {
         int program = this.selectProgram.handle();
         int capacity = this.commandCapacity;
-        GL41C.glProgramUniform1ui(program, this.selectPointersBase, capacity);
-        GL41C.glProgramUniform1ui(program, this.selectBaseVertexBase, capacity * 3);
-        GL41C.glProgramUniform1ui(program, this.selectSectionsBase, capacity * 4);
-        GL41C.glProgramUniform1ui(program, this.selectCountsOffset, 0);
+        LWJGL.glProgramUniform1ui(program, this.selectPointersBase, capacity);
+        LWJGL.glProgramUniform1ui(program, this.selectBaseVertexBase, capacity * 3);
+        LWJGL.glProgramUniform1ui(program, this.selectSectionsBase, capacity * 4);
+        LWJGL.glProgramUniform1ui(program, this.selectCountsOffset, 0);
 
-        GL20C.glUseProgram(program);
+        LWJGL.glUseProgram(program);
         this.bindSources();
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, this.visibility[this.current]);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, this.drawBuffers[LIST_FIRST]);
-        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 6, this.countBuffer, 0, (long) this.itemCapacity * Integer.BYTES);
-        GL43C.glDispatchCompute(items, 1, 1);
-        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
-        GL20C.glUseProgram(0);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, this.visibility[this.current]);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, this.drawBuffers[LIST_FIRST]);
+        LWJGL.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 6, this.countBuffer, 0, (long) this.itemCapacity * Integer.BYTES);
+        LWJGL.glDispatchCompute(items, 1, 1);
+        LWJGL.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+        LWJGL.glUseProgram(0);
 
         this.firstListValid = true;
     }
@@ -515,28 +510,28 @@ public final class GpuOcclusionCuller {
         int program = this.testProgram.handle();
         int capacity = this.commandCapacity;
         this.viewProjection.get(this.matrixBuffer);
-        GL41C.glProgramUniformMatrix4fv(program, this.testViewProjection, false, this.matrixBuffer);
-        GL41C.glProgramUniform2i(program, this.testPyramidSize, this.pyramidWidth, this.pyramidHeight);
-        GL41C.glProgramUniform1i(program, this.testPyramidLevels, this.pyramidLevels);
-        GL41C.glProgramUniform2f(program, this.testScreenSize, width, height);
-        GL41C.glProgramUniform1ui(program, this.testPointersBase, capacity);
-        GL41C.glProgramUniform1ui(program, this.testBaseVertexBase, capacity * 3);
-        GL41C.glProgramUniform1ui(program, this.testSectionsBase, capacity * 4);
-        GL41C.glProgramUniform1ui(program, this.testCountsOffset, this.itemCapacity);
+        LWJGL.glProgramUniformMatrix4fv(program, this.testViewProjection, false, this.matrixBuffer);
+        LWJGL.glProgramUniform2i(program, this.testPyramidSize, this.pyramidWidth, this.pyramidHeight);
+        LWJGL.glProgramUniform1i(program, this.testPyramidLevels, this.pyramidLevels);
+        LWJGL.glProgramUniform2f(program, this.testScreenSize, width, height);
+        LWJGL.glProgramUniform1ui(program, this.testPointersBase, capacity);
+        LWJGL.glProgramUniform1ui(program, this.testBaseVertexBase, capacity * 3);
+        LWJGL.glProgramUniform1ui(program, this.testSectionsBase, capacity * 4);
+        LWJGL.glProgramUniform1ui(program, this.testCountsOffset, this.itemCapacity);
 
-        GL20C.glUseProgram(program);
+        LWJGL.glUseProgram(program);
         this.bindTexture(PYRAMID_UNIT, this.pyramidTexture, this.pyramidSampler);
         this.bindSources();
-        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 2, this.regionBuffer,
+        LWJGL.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 2, this.regionBuffer,
                 this.segment * this.regionSegmentBytes, this.regionSegmentBytes);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, this.visibility[this.current]);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, this.visibility[this.current ^ 1]);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, this.drawBuffers[LIST_TEST]);
-        GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 6, this.countBuffer);
-        GL43C.glDispatchCompute(items, 1, 1);
-        GL42C.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 3, this.visibility[this.current]);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 4, this.visibility[this.current ^ 1]);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 5, this.drawBuffers[LIST_TEST]);
+        LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, 6, this.countBuffer);
+        LWJGL.glDispatchCompute(items, 1, 1);
+        LWJGL.glMemoryBarrier(GL42C.GL_COMMAND_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
         this.bindTexture(PYRAMID_UNIT, 0, 0);
-        GL20C.glUseProgram(0);
+        LWJGL.glUseProgram(0);
 
         this.current ^= 1;
 
@@ -554,21 +549,21 @@ public final class GpuOcclusionCuller {
     }
 
     private void bindSources() {
-        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 0, this.sourceBuffer,
+        LWJGL.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 0, this.sourceBuffer,
                 this.segment * this.sourceSegmentBytes, this.sourceSegmentBytes);
-        GL30C.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 1, this.itemBuffer,
+        LWJGL.glBindBufferRange(GL43C.GL_SHADER_STORAGE_BUFFER, 1, this.itemBuffer,
                 this.segment * this.itemSegmentBytes, this.itemSegmentBytes);
     }
 
     /** Binds a draw list and the counts for {@code glMultiDrawElementsIndirectCount}. */
     public void bindDrawList(int list) {
-        GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, this.drawBuffers[list]);
-        GL15C.glBindBuffer(PARAMETER_BUFFER, this.countBuffer);
+        LWJGL.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, this.drawBuffers[list]);
+        LWJGL.glBindBuffer(PARAMETER_BUFFER, this.countBuffer);
     }
 
     public void unbindDrawList() {
-        GL15C.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, 0);
-        GL15C.glBindBuffer(PARAMETER_BUFFER, 0);
+        LWJGL.glBindBuffer(GL40C.GL_DRAW_INDIRECT_BUFFER, 0);
+        LWJGL.glBindBuffer(PARAMETER_BUFFER, 0);
     }
 
     /** {@return the byte offset of a command in a draw list} An item's list starts where its commands start. */
@@ -584,7 +579,7 @@ public final class GpuOcclusionCuller {
     /** Leaves the storage buffer bindings empty, so nothing of the culler's stays bound past the terrain. */
     public void unbindStorage() {
         for (int i = 0; i <= 6; i++) {
-            GL30C.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, i, 0);
+            LWJGL.glBindBufferBase(GL43C.GL_SHADER_STORAGE_BUFFER, i, 0);
         }
     }
 
@@ -598,7 +593,7 @@ public final class GpuOcclusionCuller {
         }
 
         if (this.pyramidTexture != 0) {
-            GL11C.glDeleteTextures(this.pyramidTexture);
+            LWJGL.glDeleteTextures(this.pyramidTexture);
         }
 
         this.depthWidth = width;
@@ -609,15 +604,15 @@ public final class GpuOcclusionCuller {
                 32 - Integer.numberOfLeadingZeros(Math.max(this.pyramidWidth, this.pyramidHeight)));
 
         if (this.directStateAccess) {
-            this.pyramidTexture = GL45C.glCreateTextures(GL11C.GL_TEXTURE_2D);
-            GL45C.glTextureStorage2D(this.pyramidTexture, this.pyramidLevels, GL30C.GL_R32F, this.pyramidWidth, this.pyramidHeight);
+            this.pyramidTexture = LWJGL.glCreateTextures(GL11C.GL_TEXTURE_2D);
+            LWJGL.glTextureStorage2D(this.pyramidTexture, this.pyramidLevels, GL30C.GL_R32F, this.pyramidWidth, this.pyramidHeight);
         } else {
-            this.pyramidTexture = GL11C.glGenTextures();
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + PYRAMID_UNIT);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, this.pyramidTexture);
-            GL42C.glTexStorage2D(GL11C.GL_TEXTURE_2D, this.pyramidLevels, GL30C.GL_R32F, this.pyramidWidth, this.pyramidHeight);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, 0);
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            this.pyramidTexture = LWJGL.glGenTextures();
+            LWJGL.glActiveTexture(GL13C.GL_TEXTURE0 + PYRAMID_UNIT);
+            LWJGL.glBindTexture(GL11C.GL_TEXTURE_2D, this.pyramidTexture);
+            LWJGL.glTexStorage2D(GL11C.GL_TEXTURE_2D, this.pyramidLevels, GL30C.GL_R32F, this.pyramidWidth, this.pyramidHeight);
+            LWJGL.glBindTexture(GL11C.GL_TEXTURE_2D, 0);
+            LWJGL.glActiveTexture(GL13C.GL_TEXTURE0);
         }
 
         // A new pyramid has seen nothing yet.
@@ -626,7 +621,7 @@ public final class GpuOcclusionCuller {
 
     private void buildPyramid(int depthTexture, int width, int height) {
         int program = this.pyramidProgram.handle();
-        GL20C.glUseProgram(program);
+        LWJGL.glUseProgram(program);
         this.bindTexture(DEPTH_UNIT, depthTexture, this.depthSampler);
 
         int sourceWidth = width, sourceHeight = height;
@@ -635,25 +630,25 @@ public final class GpuOcclusionCuller {
             int destinationWidth = Math.max(1, this.pyramidWidth >> level);
             int destinationHeight = Math.max(1, this.pyramidHeight >> level);
 
-            GL41C.glProgramUniform2i(program, this.pyramidSourceSize, sourceWidth, sourceHeight);
-            GL41C.glProgramUniform2i(program, this.pyramidDestinationSize, destinationWidth, destinationHeight);
-            GL41C.glProgramUniform1i(program, this.pyramidFromDepth, level == 0 ? 1 : 0);
+            LWJGL.glProgramUniform2i(program, this.pyramidSourceSize, sourceWidth, sourceHeight);
+            LWJGL.glProgramUniform2i(program, this.pyramidDestinationSize, destinationWidth, destinationHeight);
+            LWJGL.glProgramUniform1i(program, this.pyramidFromDepth, level == 0 ? 1 : 0);
 
-            GL42C.glBindImageTexture(0, this.pyramidTexture, Math.max(0, level - 1), false, 0, GL15C.GL_READ_ONLY, GL30C.GL_R32F);
-            GL42C.glBindImageTexture(1, this.pyramidTexture, level, false, 0, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
+            LWJGL.glBindImageTexture(0, this.pyramidTexture, Math.max(0, level - 1), false, 0, GL15C.GL_READ_ONLY, GL30C.GL_R32F);
+            LWJGL.glBindImageTexture(1, this.pyramidTexture, level, false, 0, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
 
-            GL43C.glDispatchCompute((destinationWidth + PYRAMID_GROUP_SIZE - 1) / PYRAMID_GROUP_SIZE,
+            LWJGL.glDispatchCompute((destinationWidth + PYRAMID_GROUP_SIZE - 1) / PYRAMID_GROUP_SIZE,
                     (destinationHeight + PYRAMID_GROUP_SIZE - 1) / PYRAMID_GROUP_SIZE, 1);
-            GL42C.glMemoryBarrier(GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
+            LWJGL.glMemoryBarrier(GL42C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL42C.GL_TEXTURE_FETCH_BARRIER_BIT);
 
             sourceWidth = destinationWidth;
             sourceHeight = destinationHeight;
         }
 
-        GL42C.glBindImageTexture(0, 0, 0, false, 0, GL15C.GL_READ_ONLY, GL30C.GL_R32F);
-        GL42C.glBindImageTexture(1, 0, 0, false, 0, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
+        LWJGL.glBindImageTexture(0, 0, 0, false, 0, GL15C.GL_READ_ONLY, GL30C.GL_R32F);
+        LWJGL.glBindImageTexture(1, 0, 0, false, 0, GL15C.GL_WRITE_ONLY, GL30C.GL_R32F);
         this.bindTexture(DEPTH_UNIT, 0, 0);
-        GL20C.glUseProgram(0);
+        LWJGL.glUseProgram(0);
     }
 
     /**
@@ -662,14 +657,14 @@ public final class GpuOcclusionCuller {
      */
     private void bindTexture(int unit, int texture, int sampler) {
         if (this.directStateAccess) {
-            GL45C.glBindTextureUnit(unit, texture);
+            LWJGL.glBindTextureUnit(unit, texture);
         } else {
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
-            GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
-            GL13C.glActiveTexture(GL13C.GL_TEXTURE0);
+            LWJGL.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
+            LWJGL.glBindTexture(GL11C.GL_TEXTURE_2D, texture);
+            LWJGL.glActiveTexture(GL13C.GL_TEXTURE0);
         }
 
-        GL33C.glBindSampler(unit, sampler);
+        LWJGL.glBindSampler(unit, sampler);
     }
 
     public void delete() {
@@ -680,7 +675,7 @@ public final class GpuOcclusionCuller {
 
         for (int buffer : buffers) {
             if (buffer != 0) {
-                GL15C.glDeleteBuffers(buffer);
+                LWJGL.glDeleteBuffers(buffer);
             }
         }
 
@@ -689,12 +684,12 @@ public final class GpuOcclusionCuller {
         this.visibility[0] = this.visibility[1] = 0;
 
         if (this.pyramidTexture != 0) {
-            GL11C.glDeleteTextures(this.pyramidTexture);
+            LWJGL.glDeleteTextures(this.pyramidTexture);
             this.pyramidTexture = 0;
         }
 
-        GL33C.glDeleteSamplers(this.depthSampler);
-        GL33C.glDeleteSamplers(this.pyramidSampler);
+        LWJGL.glDeleteSamplers(this.depthSampler);
+        LWJGL.glDeleteSamplers(this.pyramidSampler);
 
         this.selectProgram.delete();
         this.pyramidProgram.delete();

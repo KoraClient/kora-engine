@@ -613,5 +613,29 @@ The commits after the import hold every change; in short:
   of the engine's calls (`-Dkora.engine.countCalls=true`, Kora's `engine/EngineCalls`), and its Vulkan prompt's Phase 3
   adds its Vulkan layer (docs/vulkan/PHASE0.md 3.4). Without those every factory answers 0, and the engine calls the
   default as upstream's does.
+- **Every OpenGL call through the service or the encoder** (the Vulkan prompt's Phase 3, docs/vulkan/PHASE3.md;
+  `lwjgl/LWJGLService`, `lwjgl/lwjgl3/LWJGL3Service`, `lwjgl/GLExtension`, `lwjgl/LWJGLServiceFactory`,
+  `lwjgl/LWJGLServiceProvider`, `blaze3d/CeleritasCommandEncoder`, `mixin/core/GlCommandEncoderMixin`,
+  `render/terrain/PostmodernRenderPassConfigurationBuilder`, `mixin/terrain/LevelRendererMixin`,
+  `render/chunk/cull/GpuOcclusionCuller`, `gl/device/GLRenderDevice`, `util/KoraFlags`,
+  `compatibility/environment/GLContextInfo`, `compatibility/checks/LateDriverScanner`, `fabric.mod.json`), so that
+  Kora's Vulkan layer gets them all:
+  - The service gains twenty methods for what called LWJGL's classes directly: program uniforms, sampler objects,
+    storage-buffer ranges and clears, a mapped range's address, textures made by direct state access or storage, image
+    units, compute dispatches and barriers, and the indirect count (OpenGL 4.6's entry point or the extension's, as
+    `GLRenderDevice` chose it), with `GLExtension.ARB_indirect_parameters`. `LWJGL3Service` makes the LWJGL calls their
+    callers made.
+  - The GPU culler's 119 calls, the indirect count, the vendor read for the terrain's `invariant` and the driver
+    checks' strings go through the service.
+  - The terrain pass's binds of the atlas and the lightmap (the texture, its sampler object, its levels) and the
+    culler's read of the depth texture's name go through Blaze3D's encoder (`celeritas$bindTexture`,
+    `celeritas$unbindTexture`, `celeritas$textureName`), which `GlCommandEncoderMixin` answers with the calls the
+    pass made itself.
+  - A factory that replaces the default (`wrapsDefault()` false) is chosen before the default is made:
+    `LWJGL3Service`'s construction reads the OpenGL context, which Vulkan mode doesn't have.
+  - `fabric.mod.json`'s `custom` holds `"kora:vulkan-layer": 1`, the version of these changes Kora reads before it
+    chooses Vulkan with the engine on: Kora runs an engine without it on OpenGL, and its log says why.
+  - On OpenGL every call is the one it was. The pulled vertex fetch (`-Dceleritas.preferVertexPulling`) still binds
+    its units through `GlStateManager` (`ModernChunkRenderer`); Kora runs OpenGL with it.
 - **Left out for now:** upstream's video settings screen for 26.1 (vanilla's video settings stay as they are, CLAUDE.md
   decision 6; Celeritas's options are its config file) and the NeoForge geometry event.

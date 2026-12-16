@@ -2,7 +2,6 @@ package org.embeddedt.embeddium.impl.mixin.terrain;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.opengl.GlTextureView;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -256,9 +255,13 @@ public abstract class LevelRendererMixin implements WorldRendererExtended {
                 }
 
                 var depth = group.outputTarget().getDepthTextureView();
-                drawn = depth instanceof GlTextureView glDepth && celeritas$renderer.drawTerrainCulled(group.layers(),
+                // Kora: the depth texture's name as the engine's service knows it, asked of the encoder
+                // (docs/vulkan/PHASE3.md): OpenGL's own, or the one Kora's Vulkan layer gives it; 0 where it has none.
+                int depthName = depth == null ? 0
+                        : ((CeleritasCommandEncoder) RenderSystem.getDevice().createCommandEncoder()).celeritas$textureName(depth.texture());
+                drawn = depthName != 0 && celeritas$renderer.drawTerrainCulled(group.layers(),
                         this.celeritas$allLayers, cameraPos.x, cameraPos.y, cameraPos.z,
-                        glDepth.texture().glId(), depth.getWidth(0), depth.getHeight(0));
+                        depthName, depth.getWidth(0), depth.getHeight(0));
 
                 // The culler's compute passes bind their programs without Blaze3D's encoder. A terrain pass after them
                 // makes the encoder forget its program as it ends; when none drew (only translucent terrain in view),

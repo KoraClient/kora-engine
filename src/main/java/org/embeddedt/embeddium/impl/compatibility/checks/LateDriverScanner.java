@@ -6,11 +6,11 @@ import net.minecraft.network.chat.Component;
 import org.embeddedt.embeddium.impl.compatibility.environment.GLContextInfo;
 import org.embeddedt.embeddium.impl.util.ComponentUtil;
 import org.lwjgl.opengl.ARBDebugOutput;
-import org.lwjgl.opengl.GL11;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import static org.embeddedt.embeddium.api.EmbeddiumConstants.MODNAME;
+import static org.taumc.celeritas.lwjgl.LWJGLServiceProvider.LWJGL;
 
 /**
  * Performs OpenGL driver validation after the game creates an OpenGL context. This runs immediately after OpenGL
@@ -53,7 +53,8 @@ public class LateDriverScanner {
             // Attempt to force the driver to disable its submission thread by enabling the synchronous debug output
             // flag. In Linux testing, this successfully suppresses bad behavior from the driver on both 470 and
             // 550 versions, even if __GL_THREADED_OPTIMIZATIONS=1 is explicitly provided.
-            GL11.glEnable(ARBDebugOutput.GL_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
+            // Kora: through the engine's service (docs/vulkan/PHASE3.md), as the rest of its OpenGL calls.
+            LWJGL.glEnable(ARBDebugOutput.GL_DEBUG_OUTPUT_SYNCHRONOUS_ARB);
         }
     }
 

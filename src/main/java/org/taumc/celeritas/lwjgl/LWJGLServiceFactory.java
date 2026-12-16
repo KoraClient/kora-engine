@@ -10,6 +10,15 @@ public interface LWJGLServiceFactory {
     /** Above 0 to be chosen, the highest winning; 0 or less leaves the default as it is. */
     int priority();
 
-    /** The service the engine calls, given the default it would have called. */
+    /**
+     * Whether {@link #create} is given the default service to wrap. A service that replaces OpenGL altogether (Kora's
+     * Vulkan layer, docs/vulkan/PHASE3.md) answers false: the default's construction reads the OpenGL context's
+     * capabilities, and there is no context to read.
+     */
+    default boolean wrapsDefault() {
+        return true;
+    }
+
+    /** The service the engine calls, given the default it would have called (null where {@link #wrapsDefault} isn't). */
     LWJGLService create(LWJGLService defaultService);
 }
